@@ -2723,7 +2723,8 @@ public class EngineeringTabPanel extends JPanel {
                 || type == EliteEventType.ENGINEER_CONTRIBUTION
                 || type == EliteEventType.STATISTICS
                 || type == EliteEventType.LOAD_GAME
-                || type == EliteEventType.GAME_MODE_CHANGE) {
+                || type == EliteEventType.GAME_MODE_CHANGE
+                || type == EliteEventType.MODULE_BUY) {
             inventoryTracker.applyEvent(event);
             scheduleRefresh();
             if (type == EliteEventType.MATERIAL_TRADE && event instanceof MaterialTradeEvent tradeEvent) {

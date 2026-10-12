@@ -149,6 +149,9 @@ public final class EngineeringInventoryTracker {
             if (payout > 0 && counts.containsKey(EngineeringMaterialKeys.MERC_COINS)) {
                 changed = add(EngineeringMaterialKeys.MERC_COINS, null, payout);
             }
+        } else if (event.getType() == EliteEventType.MODULE_BUY) {
+            // Pre-engineered modules (e.g. Cargo Rack) are bought with Merc Coins.
+            changed = deductMercCoinPurchase(event.getRawJson());
         } else if (event.getType() == EliteEventType.GAME_MODE_CHANGE) {
             JsonObject raw = event.getRawJson();
             String mode = raw != null && raw.has("GameMode") && !raw.get("GameMode").isJsonNull()
@@ -180,7 +183,8 @@ public final class EngineeringInventoryTracker {
                         || type == EliteEventType.ENGINEER_CONTRIBUTION
                         || type == EliteEventType.STATISTICS
                         || type == EliteEventType.LOAD_GAME
-                        || type == EliteEventType.GAME_MODE_CHANGE) {
+                        || type == EliteEventType.GAME_MODE_CHANGE
+                        || type == EliteEventType.MODULE_BUY) {
                     applyEvent(event);
                 }
             }
@@ -242,6 +246,23 @@ public final class EngineeringInventoryTracker {
             return false;
         }
         return add(EngineeringMaterialKeys.MERC_COINS, null, -cost);
+    }
+
+    private boolean deductMercCoinPurchase(JsonObject raw) {
+        if (raw == null || !raw.has("BuyMercCoinsPrice") || raw.get("BuyMercCoinsPrice").isJsonNull()) {
+            return false;
+        }
+        // No balance yet: subtracting would go negative and inflate the shortfall.
+        if (!counts.containsKey(EngineeringMaterialKeys.MERC_COINS)) {
+            return false;
+        }
+        int price;
+        try {
+            price = raw.get("BuyMercCoinsPrice").getAsInt();
+        } catch (RuntimeException ex) {
+            return false;
+        }
+        return price > 0 && add(EngineeringMaterialKeys.MERC_COINS, null, -price);
     }
 
     private boolean applyMercCoinBalance(EliteLogEvent event) {

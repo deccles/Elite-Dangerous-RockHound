@@ -1,6 +1,7 @@
 package org.dce.ed.engineering;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
@@ -156,6 +157,46 @@ class EngineeringInventoryTrackerTest {
         tracker.applyEvent(parser.parseRecord(json));
 
         assertEquals(10, tracker.getCount("arsenic"));
+    }
+
+    @Test
+    void moduleBuyWithMercCoins_deductsBalance() {
+        EngineeringInventoryTracker tracker = new EngineeringInventoryTracker();
+        tracker.applyEvent(parser.parseRecord("""
+                { "timestamp": "2026-10-12T20:17:12Z", "event": "Statistics",
+                  "Bank_Account": { "MercCoins_Current": 585 } }
+                """));
+        // Recorded journal line: pre-engineered Cargo Rack bought for 550 Merc Coins.
+        assertTrue(tracker.applyEvent(parser.parseRecord(
+                "{ \"timestamp\":\"2026-10-12T20:28:58Z\", \"event\":\"ModuleBuy\", \"Slot\":\"Slot05_Size6\","
+                        + " \"BuyItem\":\"$int_cargorack_size6_class1_name;\", \"BuyItem_Localised\":\"Cargo Rack\","
+                        + " \"MarketID\":3229541376, \"BuyPrice\":0, \"BuyMercCoinsPrice\":550,"
+                        + " \"Ship\":\"panthermkii\", \"ShipID\":19 }")));
+        assertEquals(35, tracker.getCount("merccoins"));
+    }
+
+    @Test
+    void moduleBuyForCredits_leavesMercCoinsUnchanged() {
+        EngineeringInventoryTracker tracker = new EngineeringInventoryTracker();
+        tracker.applyEvent(parser.parseRecord("""
+                { "timestamp": "2026-10-12T20:17:12Z", "event": "Statistics",
+                  "Bank_Account": { "MercCoins_Current": 585 } }
+                """));
+        tracker.applyEvent(parser.parseRecord("""
+                { "timestamp": "2026-10-12T20:28:58Z", "event": "ModuleBuy", "Slot": "Slot05_Size6",
+                  "BuyItem": "$int_cargorack_size6_class1_name;", "BuyPrice": 1000000 }
+                """));
+        assertEquals(585, tracker.getCount("merccoins"));
+    }
+
+    @Test
+    void moduleBuyWithoutKnownBalance_doesNotInventCoins() {
+        EngineeringInventoryTracker tracker = new EngineeringInventoryTracker();
+        tracker.applyEvent(parser.parseRecord("""
+                { "timestamp": "2026-10-12T20:28:58Z", "event": "ModuleBuy",
+                  "BuyPrice": 0, "BuyMercCoinsPrice": 550 }
+                """));
+        assertEquals(0, tracker.getCount("merccoins"));
     }
 
     @Test

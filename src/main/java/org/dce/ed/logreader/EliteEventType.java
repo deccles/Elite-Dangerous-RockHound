@@ -53,6 +53,7 @@ public enum EliteEventType {
     SRV_DESTROYED("SRVDestroyed"),
     CARGO("Cargo"),
     LOADOUT("Loadout"),
+    MODULE_BUY("ModuleBuy"),
     MODULE_RETRIEVE("ModuleRetrieve"),
     MODULE_STORE("ModuleStore"),
     STORED_SHIPS("StoredShips"),
@@ -162,6 +163,7 @@ public enum EliteEventType {
             case GAME_MODE_CHANGE -> "Switched between the main game and an Operation (GameMode).";
             case LOADOUT -> "Ship loadout snapshot (modules, hull health at snapshot).";
             case MODULE_RETRIEVE -> "Stored module fitted from Outfitting; includes engineering Level when modified.";
+            case MODULE_BUY -> "Module bought in Outfitting (credits or Merc Coins).";
             case MODULE_STORE -> "Fitted module stored from Outfitting; core slots include a stock ReplacementItem.";
             case LOCATION -> "Commander location updated (system, body, docked state).";
             case MATERIALS -> "Raw/engineered materials inventory updated.";
