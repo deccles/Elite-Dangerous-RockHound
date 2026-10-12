@@ -945,6 +945,7 @@ public class OverlayFrame extends JFrame implements OverlayUiPreviewHost {
         tabs.getEngineeringTabPanel().setSessionStateChangeCallback(debouncedSave);
         tabs.getEngineeringTabPanel().setUnplannedCraftWarningCallback(this::warnUnplannedEngineeringCraft);
         OperationsWrongShipWarner.getInstance().setWarningCallback(this::warnWrongOperationsShip);
+        StationPadWarner.getInstance().setWarningCallback(msg -> setTransientOverlayStatus(msg, true));
         tabs.getBiologyTabPanel().setSessionStateChangeCallback(debouncedSave);
         NpcCrewTracker.getInstance().setSessionStateChangeCallback(debouncedSave);
         CombatTargetTracker.getInstance().setSessionStateChangeCallback(debouncedSave);
