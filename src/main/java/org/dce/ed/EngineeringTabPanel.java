@@ -5867,6 +5867,9 @@ public class EngineeringTabPanel extends JPanel {
                 if (section) {
                     clearCenteredRightNumberPaint(label);
                     label.setVerticalAlignment(SwingConstants.CENTER);
+                    // Shared renderer: reset alignment, or a section title inherits the previous
+                    // cell's (e.g. right-aligned Need) and renders indented.
+                    label.setHorizontalAlignment(SwingConstants.LEFT);
                     if (column == COL_TRADE_MATERIAL) {
                         label.setFont(table.getFont().deriveFont(Font.BOLD));
                         label.setForeground(EdoUi.User.MAIN_TEXT);
