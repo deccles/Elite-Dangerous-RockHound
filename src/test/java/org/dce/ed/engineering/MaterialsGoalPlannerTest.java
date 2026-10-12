@@ -47,6 +47,22 @@ class MaterialsGoalPlannerTest {
     }
 
     @Test
+    void materialsGoal_mercCoinsAllowTargetsAboveMaterialCap() {
+        MaterialsGoal goal = new MaterialsGoal(
+                "Fuel Scoop coins",
+                List.of(new MaterialRequirement("MercCoin", 2500),
+                        new MaterialRequirement("iron", 2500)),
+                GoalPriority.MEDIUM);
+
+        Map<String, Integer> required = goal.requiredMaterials();
+        assertEquals(2500, required.get(EngineeringMaterialKeys.MERC_COINS).intValue());
+        assertEquals(MaterialsGoal.MAX_MATERIAL_COUNT, required.get("iron").intValue());
+        assertEquals("Merc Coins", db.materialDisplayName(EngineeringMaterialKeys.MERC_COINS));
+        assertEquals(Map.of(EngineeringMaterialKeys.MERC_COINS, 500),
+                goal.shortfalls(Map.of("merccoins", 2000, "iron", 300)));
+    }
+
+    @Test
     void planByPriority_highMaterialsGoalClaimsBeforeLowCraft() {
         BlueprintGrade lowBp = db.gradesFor("Power Distributor", "Charge Enhanced").stream()
                 .filter(b -> b.getGrade() == 1)

@@ -13,6 +13,8 @@ import java.util.Objects;
 public final class MaterialsGoal {
 
     public static final int MAX_MATERIAL_COUNT = 300;
+    /** Merc Coins are a currency, not capped by material storage. */
+    public static final int MAX_MERC_COINS = 100_000;
 
     private final String label;
     private final List<MaterialRequirement> materials;
@@ -60,14 +62,20 @@ public final class MaterialsGoal {
             if (key.isBlank() || req.getCount() <= 0) {
                 continue;
             }
-            int count = Math.min(MAX_MATERIAL_COUNT, req.getCount());
-            merged.merge(key, count, (a, b) -> Math.min(MAX_MATERIAL_COUNT, a + b));
+            int max = maxCountFor(key);
+            int count = Math.min(max, req.getCount());
+            merged.merge(key, count, (a, b) -> Math.min(max, a + b));
         }
         List<MaterialRequirement> out = new ArrayList<>(merged.size());
         for (Map.Entry<String, Integer> e : merged.entrySet()) {
             out.add(new MaterialRequirement(e.getKey(), e.getValue()));
         }
         return List.copyOf(out);
+    }
+
+    /** Highest target a goal may hold for this key. */
+    public static int maxCountFor(String key) {
+        return EngineeringMaterialKeys.isMercCoins(key) ? MAX_MERC_COINS : MAX_MATERIAL_COUNT;
     }
 
     public String getLabel() {

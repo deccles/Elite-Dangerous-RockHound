@@ -5,10 +5,13 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.Window;
+import java.awt.event.KeyEvent;
 import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,6 +25,7 @@ import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JList;
@@ -30,6 +34,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingConstants;
@@ -39,6 +44,7 @@ import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableRowSorter;
+import javax.swing.text.DefaultFormatter;
 
 import org.dce.ed.engineering.EngineeringDatabase;
 import org.dce.ed.engineering.EngineeringMaterial;
@@ -58,6 +64,9 @@ import org.dce.ed.ui.TableHeaderSortSupport;
 
 /**
  * Add / edit a materials reserve goal (mission requests, stockpile targets).
+ *
+ * <p>The target-stock table is the main component; the material catalog is only shown while the
+ * user is adding a material.
  */
 final class EngineeringMaterialsGoalDialog extends JDialog {
 
@@ -65,6 +74,7 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
 
     private static final int HOVER_CLICK_DELAY_MS = 500;
     private static final int HEADER_SORT_HOVER_MS = 500;
+    private static final String EMPTY_TARGETS_TEXT = "No materials yet — click + Add material…";
     private static final EngineeringShipRef NO_SHIP =
             new EngineeringShipRef(EngineeringShipRef.UNKNOWN_SHIP_ID, "", "(no ship)", "");
 
@@ -77,20 +87,31 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
 
     private final JTextField labelField = new JTextField(28);
     private final JComboBox<EngineeringShipRef> shipCombo = new JComboBox<>();
+
+    private final TargetTableModel targetModel = new TargetTableModel();
+    private final JTable targetTable = new JTable(targetModel) {
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            if (getRowCount() == 0) {
+                paintEmptyHint(this, g);
+            }
+        }
+    };
+    private JScrollPane targetScroll;
+
+    private final JPanel pickerPanel = new JPanel(new BorderLayout(4, 4));
     private final JTextField filterField = new JTextField(20);
     private final JComboBox<String> typeFilter = new JComboBox<>(new String[] {
-            "All", "Raw", "Manufactured", "Encoded"
+            "All", "Raw", "Manufactured", "Encoded", "Currency"
     });
     private final JCheckBox showNonTradeableCheck = new JCheckBox("Show Guardian / other");
-    private final JSpinner addQtySpinner =
-            new JSpinner(new SpinnerNumberModel(1, 1, MaterialsGoal.MAX_MATERIAL_COUNT, 1));
-
+    private final JSpinner pickerTargetSpinner =
+            new JSpinner(new SpinnerNumberModel(1, 1, MaterialsGoal.MAX_MERC_COINS, 1));
     private final CatalogTableModel catalogModel = new CatalogTableModel();
     private final JTable catalogTable = new JTable(catalogModel);
     private final TableRowSorter<CatalogTableModel> catalogSorter = new TableRowSorter<>(catalogModel);
-
-    private final SelectedTableModel selectedModel = new SelectedTableModel();
-    private final JTable selectedTable = new JTable(selectedModel);
+    private JButton addMaterialBtn;
 
     private final JLabel hintLabel = new JLabel(" ");
 
@@ -159,7 +180,7 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
 
     private void applyEditSource(MaterialsGoal source) {
         labelField.setText(source.getLabel());
-        selectedModel.setRows(source.getMaterials());
+        targetModel.setRows(source.getMaterials());
     }
 
     private void buildUi(EngineeringShipRef defaultShip) {
@@ -171,21 +192,45 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
         root.setBackground(EdoUi.User.BACKGROUND);
         root.setBorder(new EmptyBorder(10, 12, 10, 12));
 
-        JLabel intro = new JLabel(mode == Mode.EDIT
-                ? "Update the label, ship, or target stock for this goal."
-                : "Add materials you still need. Need is how many more to acquire (on top of Owned); "
-                        + "targets also stack on engineering goals.");
-        intro.setFont(base.deriveFont(Font.PLAIN, fontSize));
-        intro.setForeground(EdoUi.User.MAIN_TEXT);
+        root.add(buildHeader(defaultShip, base, fontSize), BorderLayout.NORTH);
 
+        JPanel center = new JPanel(new BorderLayout(8, 8));
+        center.setOpaque(false);
+        center.add(buildTargetsBlock(base, fontSize), BorderLayout.CENTER);
+        buildPicker(base, fontSize);
+        pickerPanel.setVisible(false);
+        center.add(pickerPanel, BorderLayout.SOUTH);
+        root.add(center, BorderLayout.CENTER);
+
+        hintLabel.setFont(base.deriveFont(Font.PLAIN, fontSize));
+        hintLabel.setForeground(EdoUi.User.ERROR);
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        buttons.setOpaque(false);
+        JButton saveBtn = chipButton(mode == Mode.EDIT ? "Save" : "Add goal", base, this::confirmSave);
+        JButton cancelBtn = chipButton("Cancel", base, this::dispose);
+        buttons.add(saveBtn);
+        buttons.add(cancelBtn);
+
+        JPanel south = new JPanel(new BorderLayout());
+        south.setOpaque(false);
+        south.add(hintLabel, BorderLayout.WEST);
+        south.add(buttons, BorderLayout.EAST);
+        root.add(south, BorderLayout.SOUTH);
+
+        setContentPane(root);
+        setMinimumSize(new Dimension(620, 380));
+        getRootPane().setDefaultButton(saveBtn);
+    }
+
+    private JPanel buildHeader(EngineeringShipRef defaultShip, Font base, int fontSize) {
         JPanel top = new JPanel(new GridBagLayout());
         top.setOpaque(false);
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(4, 4, 4, 8);
+        gbc.insets = new Insets(4, 0, 4, 8);
         gbc.anchor = GridBagConstraints.WEST;
+        gbc.gridy = 0;
 
         gbc.gridx = 0;
-        gbc.gridy = 0;
         top.add(fieldLabel("Label:", base, fontSize), gbc);
         styleTextField(labelField, base);
         labelField.setToolTipText("Required name, e.g. Mission request");
@@ -194,10 +239,10 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
         gbc.weightx = 1;
         top.add(labelField, gbc);
 
-        gbc.gridx = 0;
-        gbc.gridy = 1;
+        gbc.gridx = 2;
         gbc.weightx = 0;
         gbc.fill = GridBagConstraints.NONE;
+        gbc.insets = new Insets(4, 8, 4, 8);
         top.add(fieldLabel("Ship:", base, fontSize), gbc);
         OverlayComboBoxStyle.apply(shipCombo, base);
         shipCombo.setRenderer(new DefaultListCellRenderer() {
@@ -220,23 +265,53 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
             }
         });
         populateShipCombo(defaultShip);
-        gbc.gridx = 1;
+        gbc.gridx = 3;
+        gbc.insets = new Insets(4, 0, 4, 0);
         gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.weightx = 1;
+        gbc.weightx = 0.6;
         top.add(shipCombo, gbc);
+        return top;
+    }
 
-        JPanel north = new JPanel(new BorderLayout(0, 6));
-        north.setOpaque(false);
-        north.add(intro, BorderLayout.NORTH);
-        north.add(top, BorderLayout.CENTER);
-        root.add(north, BorderLayout.NORTH);
+    private JPanel buildTargetsBlock(Font base, int fontSize) {
+        configureTargetTable(base, fontSize);
+        targetScroll = new JScrollPane(targetTable);
+        targetScroll.setPreferredSize(new Dimension(600, 220));
+        targetScroll.setBorder(BorderFactory.createLineBorder(EdoUi.Internal.MAIN_TEXT_ALPHA_140));
+        targetScroll.getViewport().setBackground(targetTable.getBackground());
 
-        JPanel center = new JPanel(new BorderLayout(8, 6));
-        center.setOpaque(false);
+        addMaterialBtn = chipButton("+ Add material…", base, this::togglePicker);
+        JButton removeBtn = chipButton("Remove", base, this::removeSelectedTarget);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        actions.setOpaque(false);
+        actions.add(addMaterialBtn);
+        actions.add(removeBtn);
 
-        JPanel picker = new JPanel(new BorderLayout(4, 4));
-        picker.setOpaque(false);
-        picker.add(sectionHeader("Materials", base, fontSize), BorderLayout.NORTH);
+        JPanel block = new JPanel(new BorderLayout(4, 4));
+        block.setOpaque(false);
+        block.add(sectionHeader("Target stock", base, fontSize), BorderLayout.NORTH);
+        block.add(targetScroll, BorderLayout.CENTER);
+        block.add(actions, BorderLayout.SOUTH);
+        return block;
+    }
+
+    private void buildPicker(Font base, int fontSize) {
+        pickerPanel.setOpaque(false);
+        pickerPanel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(EdoUi.Internal.MAIN_TEXT_ALPHA_140),
+                new EmptyBorder(6, 8, 6, 8)));
+
+        styleTextField(filterField, base);
+        filterField.setToolTipText("Filter by material name");
+        filterField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { reloadCatalog(); }
+            @Override public void removeUpdate(DocumentEvent e) { reloadCatalog(); }
+            @Override public void changedUpdate(DocumentEvent e) { reloadCatalog(); }
+        });
+        // Enter in the search box adds the highlighted material instead of saving the dialog.
+        filterField.addActionListener(e -> addPickedMaterial());
+        OverlayComboBoxStyle.apply(typeFilter, base);
+        typeFilter.addActionListener(e -> reloadCatalog());
 
         OverlayCheckBoxStyle.apply(showNonTradeableCheck);
         showNonTradeableCheck.setFont(base.deriveFont(Font.PLAIN, fontSize));
@@ -248,97 +323,45 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
                 () -> showNonTradeableCheck.setSelected(!showNonTradeableCheck.isSelected()),
                 passThroughEnabledSupplier);
 
-        styleTextField(filterField, base);
-        filterField.setToolTipText("Filter by material name");
-        OverlayComboBoxStyle.apply(typeFilter, base);
-        typeFilter.addActionListener(e -> reloadCatalog());
-        filterField.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { reloadCatalog(); }
-            @Override public void removeUpdate(DocumentEvent e) { reloadCatalog(); }
-            @Override public void changedUpdate(DocumentEvent e) { reloadCatalog(); }
-        });
-
         JPanel filterRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         filterRow.setOpaque(false);
+        filterRow.add(fieldLabel("Find:", base, fontSize));
         filterRow.add(filterField);
         filterRow.add(typeFilter);
         filterRow.add(showNonTradeableCheck);
-        picker.add(filterRow, BorderLayout.CENTER);
 
         configureCatalogTable(base, fontSize);
         JScrollPane catalogScroll = new JScrollPane(catalogTable);
-        catalogScroll.setPreferredSize(new Dimension(520, 180));
+        catalogScroll.setPreferredSize(new Dimension(600, 160));
         catalogScroll.setBorder(BorderFactory.createLineBorder(EdoUi.Internal.MAIN_TEXT_ALPHA_140));
+        catalogScroll.getViewport().setBackground(EdoUi.User.PANEL_BG);
 
+        styleSpinner(pickerTargetSpinner, base);
+        pickerTargetSpinner.setToolTipText("Total stock to hold for this material");
+        if (pickerTargetSpinner.getEditor() instanceof JSpinner.DefaultEditor editor) {
+            editor.getTextField().addActionListener(e -> addPickedMaterial());
+        }
         JPanel addRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         addRow.setOpaque(false);
-        addRow.add(fieldLabel(mode == Mode.EDIT ? "Target:" : "Need:", base, fontSize));
-        styleSpinner(addQtySpinner, base);
-        addQtySpinner.setToolTipText(mode == Mode.EDIT
-                ? "Absolute target stock to hold for this goal"
-                : "How many more you need to acquire (target stock = Owned + Need)");
-        addRow.add(addQtySpinner);
-        JButton addMatBtn = new JButton("Add to goal");
-        OverlayOutlineButtonStyle.applyChip(addMatBtn, base, false);
-        addMatBtn.addActionListener(e -> addSelectedCatalogMaterial());
-        HoverClickPoller.register(addMatBtn, HOVER_CLICK_DELAY_MS, this::addSelectedCatalogMaterial,
-                passThroughEnabledSupplier);
-        addRow.add(addMatBtn);
+        addRow.add(fieldLabel("Target:", base, fontSize));
+        addRow.add(pickerTargetSpinner);
+        addRow.add(chipButton("Add", base, this::addPickedMaterial));
+        addRow.add(chipButton("Done", base, this::hidePicker));
 
-        JPanel catalogBlock = new JPanel(new BorderLayout(4, 4));
-        catalogBlock.setOpaque(false);
-        catalogBlock.add(picker, BorderLayout.NORTH);
-        catalogBlock.add(catalogScroll, BorderLayout.CENTER);
-        catalogBlock.add(addRow, BorderLayout.SOUTH);
-        center.add(catalogBlock, BorderLayout.CENTER);
+        pickerPanel.add(filterRow, BorderLayout.NORTH);
+        pickerPanel.add(catalogScroll, BorderLayout.CENTER);
+        pickerPanel.add(addRow, BorderLayout.SOUTH);
+        pickerPanel.registerKeyboardAction(e -> hidePicker(),
+                KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
+                JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+    }
 
-        configureSelectedTable(base, fontSize);
-        JScrollPane selectedScroll = new JScrollPane(selectedTable);
-        selectedScroll.setPreferredSize(new Dimension(520, 110));
-        selectedScroll.setBorder(BorderFactory.createLineBorder(EdoUi.Internal.MAIN_TEXT_ALPHA_140));
-        JButton removeBtn = new JButton("Remove selected");
-        OverlayOutlineButtonStyle.applyChip(removeBtn, base, false);
-        removeBtn.addActionListener(e -> removeSelectedMaterial());
-        HoverClickPoller.register(removeBtn, HOVER_CLICK_DELAY_MS, this::removeSelectedMaterial,
-                passThroughEnabledSupplier);
-        JPanel selectedSouth = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        selectedSouth.setOpaque(false);
-        selectedSouth.add(removeBtn);
-        JPanel selectedBlock = new JPanel(new BorderLayout(4, 4));
-        selectedBlock.setOpaque(false);
-        selectedBlock.add(sectionHeader(
-                mode == Mode.EDIT ? "Target stock for this goal" : "Materials to acquire",
-                base, fontSize), BorderLayout.NORTH);
-        selectedBlock.add(selectedScroll, BorderLayout.CENTER);
-        selectedBlock.add(selectedSouth, BorderLayout.SOUTH);
-        center.add(selectedBlock, BorderLayout.SOUTH);
-
-        root.add(center, BorderLayout.CENTER);
-
-        hintLabel.setFont(base.deriveFont(Font.PLAIN, fontSize));
-        hintLabel.setForeground(EdoUi.User.ERROR);
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        buttons.setOpaque(false);
-        JButton saveBtn = new JButton(mode == Mode.EDIT ? "Save" : "Add goal");
-        OverlayOutlineButtonStyle.applyChip(saveBtn, base, false);
-        saveBtn.addActionListener(e -> confirmSave());
-        HoverClickPoller.register(saveBtn, HOVER_CLICK_DELAY_MS, this::confirmSave, passThroughEnabledSupplier);
-        JButton cancelBtn = new JButton("Cancel");
-        OverlayOutlineButtonStyle.applyChip(cancelBtn, base, false);
-        cancelBtn.addActionListener(e -> dispose());
-        HoverClickPoller.register(cancelBtn, HOVER_CLICK_DELAY_MS, this::dispose, passThroughEnabledSupplier);
-        buttons.add(saveBtn);
-        buttons.add(cancelBtn);
-
-        JPanel south = new JPanel(new BorderLayout());
-        south.setOpaque(false);
-        south.add(hintLabel, BorderLayout.WEST);
-        south.add(buttons, BorderLayout.EAST);
-        root.add(south, BorderLayout.SOUTH);
-
-        setContentPane(root);
-        setMinimumSize(new Dimension(620, 560));
-        getRootPane().setDefaultButton(saveBtn);
+    private JButton chipButton(String text, Font base, Runnable action) {
+        JButton button = new JButton(text);
+        OverlayOutlineButtonStyle.applyChip(button, base, false);
+        button.addActionListener(e -> action.run());
+        HoverClickPoller.register(button, HOVER_CLICK_DELAY_MS, action, passThroughEnabledSupplier);
+        return button;
     }
 
     private void populateShipCombo(EngineeringShipRef defaultShip) {
@@ -368,9 +391,42 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
         }
     }
 
+    private void configureTargetTable(Font base, int fontSize) {
+        styleTable(targetTable, base, fontSize);
+        targetTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        targetTable.setFillsViewportHeight(true);
+        targetTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        targetTable.setDefaultRenderer(Object.class, new DefaultTableCellRenderer());
+        targetTable.setDefaultRenderer(Integer.class, new DefaultTableCellRenderer() {
+            {
+                setHorizontalAlignment(SwingConstants.RIGHT);
+            }
+        });
+        targetTable.getColumnModel().getColumn(TargetTableModel.COL_NEED)
+                .setCellRenderer(new DefaultTableCellRenderer() {
+                    {
+                        setHorizontalAlignment(SwingConstants.RIGHT);
+                    }
+
+                    @Override
+                    protected void setValue(Object value) {
+                        int need = value instanceof Number n ? n.intValue() : 0;
+                        if (need > 0) {
+                            setText(Integer.toString(need));
+                        } else {
+                            setText(getFont() != null && getFont().canDisplay('✓') ? "✓" : "met");
+                        }
+                    }
+                });
+        int[] widths = { 220, 110, 70, 80, 70 };
+        for (int i = 0; i < widths.length; i++) {
+            targetTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        }
+        targetTable.getTableHeader().setToolTipText("Double-click a Target cell to change it");
+    }
+
     private void configureCatalogTable(Font base, int fontSize) {
-        catalogTable.setFont(base.deriveFont(Font.PLAIN, fontSize));
-        catalogTable.setRowHeight(Math.max(22, fontSize + 8));
+        styleTable(catalogTable, base, fontSize);
         catalogTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         catalogTable.setAutoCreateRowSorter(false);
         catalogTable.setRowSorter(catalogSorter);
@@ -379,30 +435,77 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
         catalogSorter.setComparator(2, Comparator.nullsLast(Comparator.naturalOrder()));
         catalogSorter.setComparator(3, Comparator.nullsLast(Comparator.naturalOrder()));
         TableHeaderSortSupport.install(catalogTable, passThroughEnabledSupplier, HEADER_SORT_HOVER_MS);
-        DefaultTableCellRenderer left = new DefaultTableCellRenderer();
-        left.setHorizontalAlignment(SwingConstants.LEFT);
-        catalogTable.setDefaultRenderer(Object.class, left);
+        catalogTable.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
+                                                           boolean hasFocus, int row, int column) {
+                Component c = super.getTableCellRendererComponent(
+                        table, value, isSelected, hasFocus, row, column);
+                CatalogRow r = catalogModel.rowAt(table.convertRowIndexToModel(row));
+                boolean inGoal = r != null && targetModel.indexOfKey(r.key()) >= 0;
+                if (column == 0 && inGoal) {
+                    setText(r.name() + "  (in goal)");
+                }
+                if (!isSelected) {
+                    setForeground(inGoal ? EdoUi.Internal.MAIN_TEXT_ALPHA_140 : EdoUi.User.MAIN_TEXT);
+                }
+                return c;
+            }
+        });
         catalogTable.setDefaultRenderer(Integer.class, new DefaultTableCellRenderer() {
             {
                 setHorizontalAlignment(SwingConstants.RIGHT);
             }
         });
+        int[] widths = { 260, 110, 60, 70 };
+        for (int i = 0; i < widths.length; i++) {
+            catalogTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        }
         catalogTable.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
             public void mouseClicked(java.awt.event.MouseEvent e) {
                 if (e.getClickCount() == 2) {
-                    addSelectedCatalogMaterial();
+                    addPickedMaterial();
                 }
             }
         });
     }
 
-    private void configureSelectedTable(Font base, int fontSize) {
-        selectedTable.setFont(base.deriveFont(Font.PLAIN, fontSize));
-        selectedTable.setRowHeight(Math.max(22, fontSize + 8));
-        selectedTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        selectedTable.getColumnModel().getColumn(1).setPreferredWidth(70);
-        selectedTable.setDefaultRenderer(Object.class, new DefaultTableCellRenderer());
+    private void togglePicker() {
+        if (pickerPanel.isVisible()) {
+            hidePicker();
+        } else {
+            showPicker();
+        }
+    }
+
+    private void showPicker() {
+        stopTargetEditing();
+        filterField.setText("");
+        reloadCatalog();
+        pickerPanel.setVisible(true);
+        addMaterialBtn.setText("Hide materials");
+        growToFit();
+        filterField.requestFocusInWindow();
+    }
+
+    private void hidePicker() {
+        if (!pickerPanel.isVisible()) {
+            return;
+        }
+        pickerPanel.setVisible(false);
+        addMaterialBtn.setText("+ Add material…");
+        int width = getWidth();
+        pack();
+        setSize(Math.max(width, getWidth()), getHeight());
+    }
+
+    /** Grow (never shrink) so the picker opens below the targets without squashing them. */
+    private void growToFit() {
+        Dimension now = getSize();
+        Dimension pref = getPreferredSize();
+        setSize(Math.max(now.width, pref.width), Math.max(now.height, pref.height));
+        validate();
     }
 
     private void reloadCatalog() {
@@ -414,7 +517,9 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
             if (mat == null) {
                 continue;
             }
-            boolean tradeable = MaterialTraderCatalog.isTradeableAtMaterialTrader(mat);
+            // Merc Coins are never trader stock but are a common goal, so always list them.
+            boolean tradeable = MaterialTraderCatalog.isTradeableAtMaterialTrader(mat)
+                    || EngineeringMaterialKeys.isMercCoins(mat.getKey());
             if (!includeNonTradeable && !tradeable) {
                 continue;
             }
@@ -427,83 +532,96 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
                     && !mat.getKey().toLowerCase(Locale.ROOT).contains(q)) {
                 continue;
             }
-            int owned = EngineeringMaterialKeys.countInInventory(inventory, mat.getKey());
-            rows.add(new CatalogRow(mat.getKey(), name, mat.getType(), mat.getGrade(), owned));
+            rows.add(new CatalogRow(mat.getKey(), name, mat.getType(), mat.getGrade(), ownedOf(mat.getKey())));
         }
         rows.sort(Comparator
                 .comparing(CatalogRow::type, String.CASE_INSENSITIVE_ORDER)
                 .thenComparingInt(CatalogRow::grade)
                 .thenComparing(CatalogRow::name, String.CASE_INSENSITIVE_ORDER));
         catalogModel.setRows(rows);
+        if (!rows.isEmpty()) {
+            catalogTable.setRowSelectionInterval(0, 0);
+        }
     }
 
-    private void addSelectedCatalogMaterial() {
+    private CatalogRow selectedCatalogRow() {
         int viewRow = catalogTable.getSelectedRow();
-        if (viewRow < 0) {
-            hintLabel.setText("Select a material from the list.");
-            return;
-        }
-        int modelRow = catalogTable.convertRowIndexToModel(viewRow);
-        CatalogRow row = catalogModel.rowAt(modelRow);
+        return viewRow < 0 ? null : catalogModel.rowAt(catalogTable.convertRowIndexToModel(viewRow));
+    }
+
+    private void addPickedMaterial() {
+        CatalogRow row = selectedCatalogRow();
         if (row == null) {
+            showHint("Select a material from the list.", true);
             return;
         }
+        int existing = targetModel.indexOfKey(row.key());
+        if (existing >= 0) {
+            hidePicker();
+            selectTargetRow(existing);
+            showHint(row.name() + " is already in this goal — change its Target in the table.", false);
+            return;
+        }
+        int max = MaterialsGoal.maxCountFor(row.key());
         try {
             // JSpinner does not commit typed editor text until Enter/focus loss by default.
-            addQtySpinner.commitEdit();
+            pickerTargetSpinner.commitEdit();
         } catch (ParseException ex) {
-            hintLabel.setText("Enter a quantity from 1 to " + MaterialsGoal.MAX_MATERIAL_COUNT + ".");
+            showHint("Enter a whole number from 1 to " + max + ".", true);
             return;
         }
-        int qty = ((Number) addQtySpinner.getValue()).intValue();
-        String key = row.key();
-        int owned = row.owned();
-        int previousTarget = selectedModel.countForKey(key);
-        int newTarget;
-        if (mode == Mode.ADD) {
-            // Spinner is "how many more to acquire". First add sets Owned+Need; later adds raise the target by Need.
-            newTarget = previousTarget > 0
-                    ? previousTarget + qty
-                    : owned + qty;
+        int requested = ((Number) pickerTargetSpinner.getValue()).intValue();
+        int target = Math.min(max, requested);
+        int index = targetModel.add(row.key(), row.name(), row.type(), target);
+        hidePicker();
+        selectTargetRow(index);
+        if (requested > max) {
+            showHint(row.name() + " target capped at " + max + ".", true);
         } else {
-            // Edit: spinner is absolute target stock; Add merges by raising the target.
-            newTarget = previousTarget > 0 ? previousTarget + qty : qty;
-        }
-        newTarget = Math.min(MaterialsGoal.MAX_MATERIAL_COUNT, newTarget);
-        selectedModel.setCount(key, row.name(), newTarget);
-        int stillNeed = Math.max(0, newTarget - owned);
-        if (stillNeed <= 0) {
-            hintLabel.setForeground(EdoUi.User.ERROR);
-            hintLabel.setText("Already at target for " + row.name()
-                    + " — raise Need to get trade suggestions.");
-        } else {
-            hintLabel.setForeground(EdoUi.User.MAIN_TEXT);
-            hintLabel.setText(row.name() + ": own " + owned
-                    + " → target " + newTarget
-                    + " (need " + stillNeed + " more)");
+            showHint(" ", false);
         }
     }
 
-    private void removeSelectedMaterial() {
-        int viewRow = selectedTable.getSelectedRow();
-        if (viewRow < 0) {
+    private void selectTargetRow(int index) {
+        if (index < 0 || index >= targetTable.getRowCount()) {
             return;
         }
-        selectedModel.removeAt(viewRow);
+        targetTable.setRowSelectionInterval(index, index);
+        targetTable.scrollRectToVisible(targetTable.getCellRect(index, 0, true));
+        targetTable.requestFocusInWindow();
+    }
+
+    private void removeSelectedTarget() {
+        stopTargetEditing();
+        int viewRow = targetTable.getSelectedRow();
+        if (viewRow < 0) {
+            showHint("Select a material in Target stock to remove.", true);
+            return;
+        }
+        targetModel.removeAt(viewRow);
+        catalogTable.repaint();
+        if (targetTable.getRowCount() > 0) {
+            selectTargetRow(Math.min(viewRow, targetTable.getRowCount() - 1));
+        }
+    }
+
+    private void stopTargetEditing() {
+        if (targetTable.isEditing() && !targetTable.getCellEditor().stopCellEditing()) {
+            targetTable.getCellEditor().cancelCellEditing();
+        }
     }
 
     private void confirmSave() {
+        stopTargetEditing();
         String label = labelField.getText() != null ? labelField.getText().trim() : "";
         if (label.isBlank()) {
-            hintLabel.setForeground(EdoUi.User.ERROR);
-            hintLabel.setText("Enter a label for this materials goal.");
+            showHint("Enter a label for this materials goal.", true);
             labelField.requestFocusInWindow();
             return;
         }
-        List<MaterialRequirement> mats = selectedModel.toRequirements();
+        List<MaterialRequirement> mats = targetModel.toRequirements();
         if (mats.isEmpty()) {
-            hintLabel.setForeground(EdoUi.User.ERROR);
-            hintLabel.setText("Add at least one material.");
+            showHint("Add at least one material.", true);
             return;
         }
         EngineeringShipRef ship = (EngineeringShipRef) shipCombo.getSelectedItem();
@@ -518,6 +636,39 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
         boolean enabled = mode != Mode.EDIT || editSource == null || editSource.isEnabled();
         result = new MaterialsGoal(label, mats, priority, enabled, shipId, shipLabel);
         dispose();
+    }
+
+    private void showHint(String text, boolean error) {
+        hintLabel.setForeground(error ? EdoUi.User.ERROR : EdoUi.User.MAIN_TEXT);
+        hintLabel.setText(text);
+    }
+
+    private int ownedOf(String key) {
+        return EngineeringMaterialKeys.countInInventory(inventory, key);
+    }
+
+    private static void paintEmptyHint(JTable table, Graphics g) {
+        g.setColor(EdoUi.Internal.MAIN_TEXT_ALPHA_140);
+        g.setFont(table.getFont());
+        FontMetrics fm = g.getFontMetrics();
+        int x = Math.max(8, (table.getWidth() - fm.stringWidth(EMPTY_TARGETS_TEXT)) / 2);
+        int y = Math.max(fm.getAscent() + 8, table.getParent() != null
+                ? table.getParent().getHeight() / 2
+                : table.getHeight() / 2);
+        g.drawString(EMPTY_TARGETS_TEXT, x, y);
+    }
+
+    private static void styleTable(JTable table, Font base, int fontSize) {
+        table.setFont(base.deriveFont(Font.PLAIN, fontSize));
+        table.setRowHeight(Math.max(22, fontSize + 8));
+        table.setBackground(EdoUi.User.PANEL_BG);
+        table.setForeground(EdoUi.User.MAIN_TEXT);
+        table.setSelectionBackground(EdoUi.ED_ORANGE_LESS_TRANS);
+        table.setSelectionForeground(EdoUi.User.MAIN_TEXT);
+        table.setGridColor(EdoUi.Internal.MAIN_TEXT_ALPHA_140);
+        table.getTableHeader().setFont(base.deriveFont(Font.BOLD, fontSize));
+        table.getTableHeader().setBackground(EdoUi.User.BACKGROUND);
+        table.getTableHeader().setForeground(EdoUi.User.MAIN_TEXT);
     }
 
     private static JLabel fieldLabel(String text, Font base, int fontSize) {
@@ -550,6 +701,12 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
         spinner.setForeground(EdoUi.User.MAIN_TEXT);
         spinner.setBackground(EdoUi.User.PANEL_BG);
         if (spinner.getEditor() instanceof JSpinner.DefaultEditor editor) {
+            // One shared spinner limit (Merc Coins) so typed values are never silently reverted;
+            // per-material caps apply when the value is added to the goal.
+            editor.getTextField().setColumns(6);
+            if (editor.getTextField().getFormatter() instanceof DefaultFormatter formatter) {
+                formatter.setCommitsOnValidEdit(true);
+            }
             editor.getTextField().setForeground(EdoUi.User.MAIN_TEXT);
             editor.getTextField().setBackground(EdoUi.User.PANEL_BG);
             editor.getTextField().setCaretColor(EdoUi.User.MAIN_TEXT);
@@ -613,8 +770,12 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
         }
     }
 
-    private final class SelectedTableModel extends AbstractTableModel {
-        private final List<SelectedRow> rows = new ArrayList<>();
+    /** Material | Type | Owned | Target (editable) | Need. */
+    private final class TargetTableModel extends AbstractTableModel {
+        static final int COL_TARGET = 3;
+        static final int COL_NEED = 4;
+
+        private final List<TargetRow> rows = new ArrayList<>();
 
         void setRows(List<MaterialRequirement> requirements) {
             rows.clear();
@@ -623,38 +784,38 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
                     if (req == null || req.getKey().isBlank() || req.getCount() <= 0) {
                         continue;
                     }
-                    rows.add(new SelectedRow(
-                            req.getKey(),
-                            database.materialDisplayName(req.getKey()),
-                            req.getCount()));
+                    String key = EngineeringMaterialKeys.canonicalKey(req.getKey());
+                    String type = database.material(key).map(EngineeringMaterial::getType).orElse("");
+                    rows.add(new TargetRow(key, database.materialDisplayName(key), type, req.getCount()));
                 }
             }
             fireTableDataChanged();
         }
 
-        int countForKey(String key) {
+        int indexOfKey(String key) {
             String canonical = EngineeringMaterialKeys.canonicalKey(key);
-            for (SelectedRow row : rows) {
-                if (row.key().equals(canonical)) {
-                    return row.count();
+            for (int i = 0; i < rows.size(); i++) {
+                if (rows.get(i).key().equals(canonical)) {
+                    return i;
                 }
             }
-            return 0;
+            return -1;
         }
 
-        void setCount(String key, String name, int count) {
+        /** Adds a new row, or replaces the target of an existing one. Returns the row index. */
+        int add(String key, String name, String type, int target) {
             String canonical = EngineeringMaterialKeys.canonicalKey(key);
-            int clamped = Math.max(1, Math.min(MaterialsGoal.MAX_MATERIAL_COUNT, count));
-            for (int i = 0; i < rows.size(); i++) {
-                SelectedRow existing = rows.get(i);
-                if (existing.key().equals(canonical)) {
-                    rows.set(i, new SelectedRow(canonical, existing.name(), clamped));
-                    fireTableRowsUpdated(i, i);
-                    return;
-                }
+            int clamped = Math.max(1, Math.min(MaterialsGoal.maxCountFor(canonical), target));
+            int existing = indexOfKey(canonical);
+            if (existing >= 0) {
+                TargetRow prev = rows.get(existing);
+                rows.set(existing, new TargetRow(canonical, prev.name(), prev.type(), clamped));
+                fireTableRowsUpdated(existing, existing);
+                return existing;
             }
-            rows.add(new SelectedRow(canonical, name, clamped));
+            rows.add(new TargetRow(canonical, name, type, clamped));
             fireTableRowsInserted(rows.size() - 1, rows.size() - 1);
+            return rows.size() - 1;
         }
 
         void removeAt(int index) {
@@ -662,13 +823,13 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
                 return;
             }
             rows.remove(index);
-            fireTableDataChanged();
+            fireTableRowsDeleted(index, index);
         }
 
         List<MaterialRequirement> toRequirements() {
             List<MaterialRequirement> out = new ArrayList<>(rows.size());
-            for (SelectedRow row : rows) {
-                out.add(new MaterialRequirement(row.key(), row.count()));
+            for (TargetRow row : rows) {
+                out.add(new MaterialRequirement(row.key(), row.target()));
             }
             return out;
         }
@@ -680,52 +841,73 @@ final class EngineeringMaterialsGoalDialog extends JDialog {
 
         @Override
         public int getColumnCount() {
-            return 2;
+            return 5;
         }
 
         @Override
         public boolean isCellEditable(int rowIndex, int columnIndex) {
-            return columnIndex == 1;
+            return columnIndex == COL_TARGET;
         }
 
         @Override
         public Class<?> getColumnClass(int columnIndex) {
-            return columnIndex == 1 ? Integer.class : String.class;
+            return columnIndex >= 2 ? Integer.class : String.class;
         }
 
         @Override
         public String getColumnName(int column) {
-            return column == 0 ? "Material" : "Target";
+            return switch (column) {
+                case 0 -> "Material";
+                case 1 -> "Type";
+                case 2 -> "Owned";
+                case COL_TARGET -> "Target";
+                case COL_NEED -> "Need";
+                default -> "";
+            };
         }
 
         @Override
         public Object getValueAt(int rowIndex, int columnIndex) {
-            SelectedRow r = rows.get(rowIndex);
-            return columnIndex == 0 ? r.name() : Integer.valueOf(r.count());
+            TargetRow r = rows.get(rowIndex);
+            int owned = ownedOf(r.key());
+            return switch (columnIndex) {
+                case 0 -> r.name();
+                case 1 -> r.type();
+                case 2 -> Integer.valueOf(owned);
+                case COL_TARGET -> Integer.valueOf(r.target());
+                case COL_NEED -> Integer.valueOf(Math.max(0, r.target() - owned));
+                default -> "";
+            };
         }
 
         @Override
         public void setValueAt(Object aValue, int rowIndex, int columnIndex) {
-            if (columnIndex != 1 || rowIndex < 0 || rowIndex >= rows.size()) {
+            if (columnIndex != COL_TARGET || rowIndex < 0 || rowIndex >= rows.size()) {
                 return;
             }
-            int qty = 1;
+            int qty;
             if (aValue instanceof Number n) {
                 qty = n.intValue();
             } else if (aValue != null) {
                 try {
-                    qty = Integer.parseInt(aValue.toString().trim());
+                    qty = Integer.parseInt(aValue.toString().trim().replace(",", ""));
                 } catch (NumberFormatException ignored) {
                     return;
                 }
+            } else {
+                return;
             }
-            qty = Math.max(1, Math.min(MaterialsGoal.MAX_MATERIAL_COUNT, qty));
-            SelectedRow prev = rows.get(rowIndex);
-            rows.set(rowIndex, new SelectedRow(prev.key(), prev.name(), qty));
-            fireTableCellUpdated(rowIndex, columnIndex);
+            TargetRow prev = rows.get(rowIndex);
+            int max = MaterialsGoal.maxCountFor(prev.key());
+            if (qty > max) {
+                showHint(prev.name() + " target capped at " + max + ".", true);
+            }
+            qty = Math.max(1, Math.min(max, qty));
+            rows.set(rowIndex, new TargetRow(prev.key(), prev.name(), prev.type(), qty));
+            fireTableRowsUpdated(rowIndex, rowIndex);
         }
     }
 
-    private record SelectedRow(String key, String name, int count) {
+    private record TargetRow(String key, String name, String type, int target) {
     }
 }
