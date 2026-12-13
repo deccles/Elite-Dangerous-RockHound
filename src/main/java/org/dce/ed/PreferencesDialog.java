@@ -267,6 +267,8 @@ public class PreferencesDialog extends JDialog {
 	private JCheckBox overlayTabControlPanelVisibleCheckBox;
 	private final java.util.Map<String, JCheckBox> combatFighterCommandCheckBoxes = new java.util.LinkedHashMap<>();
 	private final java.util.Map<String, JCheckBox> combatTargetingCommandCheckBoxes = new java.util.LinkedHashMap<>();
+	private final JCheckBox combatShowTargetingCheckBox = new JCheckBox("Show Targeting section");
+	private final JCheckBox combatShowFighterCheckBox = new JCheckBox("Show Fighter section");
 	private JSpinner bountyScanValuableThresholdSpinner;
 	private JSpinner combatHighValueBountySpinner;
 
@@ -1999,12 +2001,18 @@ public class PreferencesDialog extends JDialog {
 		intro.setOpaque(false);
 		addLeftStackedSection(panel, intro, 6);
 
+		combatShowTargetingCheckBox.setSelected(OverlayPreferences.isCombatTabTargetingSectionVisible());
+		combatShowTargetingCheckBox.setToolTipText("Show the TARGETING command buttons on the Combat tab");
+		combatShowFighterCheckBox.setSelected(OverlayPreferences.isCombatTabFighterSectionVisible());
+		combatShowFighterCheckBox.setToolTipText("Show the FIGHTER order buttons on the Combat tab");
 		addLeftStackedSection(panel, createCombatCommandCheckboxBox(
 				"Targeting commands",
+				combatShowTargetingCheckBox,
 				CombatTabCommands.TARGETING,
 				combatTargetingCommandCheckBoxes));
 		addLeftStackedSection(panel, createCombatCommandCheckboxBox(
 				"Fighter commands",
+				combatShowFighterCheckBox,
 				CombatTabCommands.FIGHTER,
 				combatFighterCommandCheckBoxes), 0);
 		return panel;
@@ -2162,6 +2170,7 @@ public class PreferencesDialog extends JDialog {
 
 	private static JPanel createCombatCommandCheckboxBox(
 			String title,
+			JCheckBox sectionCheckBox,
 			java.util.List<CombatTabCommands.Command> commands,
 			java.util.Map<String, JCheckBox> out) {
 		out.clear();
@@ -2177,15 +2186,26 @@ public class PreferencesDialog extends JDialog {
 		gbc.insets = new Insets(4, 8, 4, 8);
 		gbc.fill = GridBagConstraints.HORIZONTAL;
 		gbc.weightx = 1.0;
+		sectionCheckBox.setOpaque(false);
+		box.add(sectionCheckBox, gbc);
+		gbc.gridy++;
+		// Per-command choices only matter while the section itself is shown.
+		gbc.insets = new Insets(4, 28, 4, 8);
 		for (CombatTabCommands.Command command : commands) {
 			JCheckBox cb = new JCheckBox(command.label() + "  (" + command.bindName() + ")");
 			cb.setOpaque(false);
 			cb.setSelected(OverlayPreferences.isCombatTabCommandVisible(command.bindName()));
 			cb.setToolTipText("Show the \"" + command.label() + "\" button on the Combat tab");
+			cb.setEnabled(sectionCheckBox.isSelected());
 			out.put(command.bindName(), cb);
 			box.add(cb, gbc);
 			gbc.gridy++;
 		}
+		sectionCheckBox.addItemListener(e -> {
+			for (JCheckBox cb : out.values()) {
+				cb.setEnabled(sectionCheckBox.isSelected());
+			}
+		});
 		return box;
 	}
 
@@ -2886,6 +2906,8 @@ public class PreferencesDialog extends JDialog {
             OverlayPreferences.setOverlayTabControlPanelVisible(cp);
         }
 
+        OverlayPreferences.setCombatTabTargetingSectionVisible(combatShowTargetingCheckBox.isSelected());
+        OverlayPreferences.setCombatTabFighterSectionVisible(combatShowFighterCheckBox.isSelected());
         for (java.util.Map.Entry<String, JCheckBox> e : combatTargetingCommandCheckBoxes.entrySet()) {
             if (e.getValue() != null) {
                 OverlayPreferences.setCombatTabCommandVisible(e.getKey(), e.getValue().isSelected());
