@@ -162,6 +162,8 @@ public final class OverlayPreferences {
     private static final String KEY_AUTOSWITCH_FLEETCARRIER_ON_DROP = "overlay.autoswitch.fleetCarrier.onJsonDrop";
     private static final String KEY_AUTOSWITCH_COMBAT_WHEN_ATTACKED = "overlay.autoswitch.combat.whenAttacked.v2";
     private static final String KEY_AUTOSWITCH_COMBAT_ON_REWARD = "overlay.autoswitch.combat.onReward.v2";
+    private static final String KEY_COMBAT_TAB_SHOW_TARGETING = "combat.tab.showTargeting";
+    private static final String KEY_COMBAT_TAB_SHOW_FIGHTER = "combat.tab.showFighter";
     /** System tab: expand exobiology lines for the targeted body (dashed outline); collapse when untargeted. */
     private static final String KEY_SYSTEM_AUTO_EXPAND_BIO_ON_TARGET = "system.autoExpandBioOnTargetedBody";
 
@@ -931,6 +933,24 @@ public final class OverlayPreferences {
 
     public static void setAutoSwitchCombatOnReward(boolean enabled) {
         PREFS.putBoolean(KEY_AUTOSWITCH_COMBAT_ON_REWARD, enabled);
+    }
+
+    /** Combat tab TARGETING command section (off by default). */
+    public static boolean isCombatTabTargetingSectionVisible() {
+        return PREFS.getBoolean(KEY_COMBAT_TAB_SHOW_TARGETING, false);
+    }
+
+    public static void setCombatTabTargetingSectionVisible(boolean visible) {
+        PREFS.putBoolean(KEY_COMBAT_TAB_SHOW_TARGETING, visible);
+    }
+
+    /** Combat tab FIGHTER command section (off by default). */
+    public static boolean isCombatTabFighterSectionVisible() {
+        return PREFS.getBoolean(KEY_COMBAT_TAB_SHOW_FIGHTER, false);
+    }
+
+    public static void setCombatTabFighterSectionVisible(boolean visible) {
+        PREFS.putBoolean(KEY_COMBAT_TAB_SHOW_FIGHTER, visible);
     }
 
     public static boolean isOperationsWrongShipWarnEnabled() {

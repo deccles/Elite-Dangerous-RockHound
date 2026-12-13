@@ -114,6 +114,8 @@ public final class CombatTabPanel extends JPanel {
     private final JLabel missionsHeader = sectionHeader("MISSIONS");
     private final JLabel fighterHeader = sectionHeader("FIGHTER");
     private final JLabel targetingHeader = sectionHeader("TARGETING");
+    private final Component targetingGap = Box.createVerticalStrut(SECTION_GAP);
+    private final Component fighterGap = Box.createVerticalStrut(SECTION_GAP);
 
     private MissionTracker missionTracker;
     private LongSupplier unclaimedBountyCreditsSupplier = () -> 0L;
@@ -213,9 +215,9 @@ public final class CombatTabPanel extends JPanel {
         content.add(missionsHeader);
         content.add(Box.createVerticalStrut(2));
         content.add(missionsScroll);
-        content.add(Box.createVerticalStrut(SECTION_GAP));
+        content.add(targetingGap);
         content.add(targetingBlock);
-        content.add(Box.createVerticalStrut(SECTION_GAP));
+        content.add(fighterGap);
         content.add(fighterBlock);
         content.add(Box.createVerticalGlue());
 
@@ -601,7 +603,10 @@ public final class CombatTabPanel extends JPanel {
                 fighterBindings,
                 "edo.fighterBinding",
                 true);
-        fighterBlock.setVisible(fighterButtonsRow.getComponentCount() > 0);
+        boolean showFighter = OverlayPreferences.isCombatTabFighterSectionVisible()
+                && fighterButtonsRow.getComponentCount() > 0;
+        fighterBlock.setVisible(showFighter);
+        fighterGap.setVisible(showFighter);
     }
 
     private void rebuildTargetingButtons() {
@@ -615,7 +620,10 @@ public final class CombatTabPanel extends JPanel {
                 targetingBindings,
                 "edo.combatBinding",
                 false);
-        targetingBlock.setVisible(targetingButtonsRow.getComponentCount() > 0);
+        boolean showTargeting = OverlayPreferences.isCombatTabTargetingSectionVisible()
+                && targetingButtonsRow.getComponentCount() > 0;
+        targetingBlock.setVisible(showTargeting);
+        targetingGap.setVisible(showTargeting);
     }
 
     private void rebuildCommandButtons(
