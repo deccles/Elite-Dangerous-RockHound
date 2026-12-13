@@ -256,15 +256,10 @@ public class EliteLogParser {
         if (pilotName == null || pilotName.isBlank()) {
             pilotName = rawPilotName;
         }
-        Long bounty = null;
-        if (obj.has("Bounty") && !obj.get("Bounty").isJsonNull()) {
-            try {
-                long b = Math.round(obj.get("Bounty").getAsDouble());
-                if (b > 0L) {
-                    bounty = Long.valueOf(b);
-                }
-            } catch (RuntimeException ignored) {
-            }
+        // Older journals write "Bounty"; since the 2026 crime update the game writes "GlobalBounty" instead.
+        Long bounty = positiveLong(obj, "Bounty");
+        if (bounty == null) {
+            bounty = positiveLong(obj, "GlobalBounty");
         }
         String ship = getString(obj, "Ship");
         String shipLocalised = getString(obj, "Ship_Localised");
@@ -278,6 +273,18 @@ public class EliteLogParser {
         return new ShipTargetedEvent(ts, obj, targetLocked, scanStage, pilotName, rawPilotName, bounty,
                 ship, shipLocalised, legalStatus, faction, pilotRank, shieldHealth, hullHealth,
                 squadronId, player);
+    }
+
+    private static Long positiveLong(JsonObject obj, String field) {
+        if (!obj.has(field) || obj.get(field).isJsonNull()) {
+            return null;
+        }
+        try {
+            long v = Math.round(obj.get(field).getAsDouble());
+            return v > 0L ? Long.valueOf(v) : null;
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     private ProspectedAsteroidEvent parseProspectedAsteroid(Instant ts, JsonObject obj) {

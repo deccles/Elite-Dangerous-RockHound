@@ -57,6 +57,24 @@ class CombatTargetTrackerTest {
     }
 
     @Test
+    void globalBountyShowsInTargetBeforeKill() {
+        EliteLogParser parser = new EliteLogParser();
+        String scan = "{ \"timestamp\":\"2026-12-13T19:41:30Z\", \"event\":\"ShipTargeted\", "
+                + "\"TargetLocked\":true, \"Ship\":\"anaconda\", \"ScanStage\":3, "
+                + "\"PilotName\":\"$npc_name_decorate:#name=George Baxter;\", "
+                + "\"PilotName_Localised\":\"George Baxter\", \"PilotRank\":\"Deadly\", "
+                + "\"Faction\":\"Perez Ring Brewery\", \"LegalStatus\":\"Hunter\", "
+                + "\"GlobalFine\":0, \"GlobalBounty\":1087750 }";
+        tracker.applyShipTargeted((ShipTargetedEvent) parser.parseRecord(scan));
+
+        CombatTargetTracker.LockedTarget locked = tracker.getLockedTarget();
+        assertNotNull(locked);
+        assertEquals("George Baxter", locked.getPilotName());
+        assertEquals(1_087_750L, locked.getBounty().longValue());
+        assertEquals(1, tracker.getScannedWantedShips().size());
+    }
+
+    @Test
     void warrantScanWithNoAdditionalShowsZero() {
         tracker.applyShipTargeted(stage3("Dana", 100_000L, "Wanted", false));
         tracker.applyShipTargeted(stage3("Dana", 100_000L, "Wanted", false));

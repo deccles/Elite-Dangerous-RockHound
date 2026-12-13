@@ -30,6 +30,33 @@ class ShipTargetedEventParsingTest {
     }
 
     @Test
+    void parsesGlobalBountyFromCurrentJournalFormat() {
+        // Real line from 2026-12-13: the game no longer writes "Bounty" on ShipTargeted.
+        String line = "{ \"timestamp\":\"2026-12-13T19:41:30Z\", \"event\":\"ShipTargeted\", "
+                + "\"TargetLocked\":true, \"Ship\":\"anaconda\", \"ScanStage\":3, "
+                + "\"PilotName\":\"$npc_name_decorate:#name=George Baxter;\", "
+                + "\"PilotName_Localised\":\"George Baxter\", \"PilotRank\":\"Deadly\", "
+                + "\"ShieldHealth\":100.000000, \"HullHealth\":100.000000, "
+                + "\"Faction\":\"Perez Ring Brewery\", \"LegalStatus\":\"Hunter\", "
+                + "\"GlobalFine\":0, \"GlobalBounty\":1087750, "
+                + "\"LocalUnconfirmedFactionFine\":0, \"LocalUnconfirmedFactionBounty\":0, "
+                + "\"LocalUnconfirmedPowerFine\":0, \"LocalUnconfirmedPowerBounty\":0 }";
+        ShipTargetedEvent st = (ShipTargetedEvent) parser.parseRecord(line);
+        assertEquals(1_087_750L, st.getBounty().longValue());
+        assertEquals("Hunter", st.getLegalStatus());
+    }
+
+    @Test
+    void parsesZeroGlobalBountyAsNull() {
+        String line = "{ \"timestamp\":\"2026-12-13T19:38:50Z\", \"event\":\"ShipTargeted\", "
+                + "\"TargetLocked\":true, \"Ship\":\"adder\", \"ScanStage\":3, "
+                + "\"PilotName_Localised\":\"Someone\", \"LegalStatus\":\"Hunter\", "
+                + "\"GlobalFine\":0, \"GlobalBounty\":0 }";
+        ShipTargetedEvent st = (ShipTargetedEvent) parser.parseRecord(line);
+        assertNull(st.getBounty());
+    }
+
+    @Test
     void parsesStage3WithoutBounty() {
         String line = "{ \"timestamp\":\"2026-06-22T13:07:57Z\", \"event\":\"ShipTargeted\", "
                 + "\"TargetLocked\":true, \"Ship\":\"adder\", \"ScanStage\":3, "
