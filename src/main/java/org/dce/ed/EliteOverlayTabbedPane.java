@@ -287,9 +287,11 @@ public class EliteOverlayTabbedPane extends JPanel implements TabDockHost {
 		NpcCrewTracker.getInstance().bootstrapFromSession(initialLoadout);
 		// Treat docking as the end of a mining "trip": when we transition to docked,
 		// flush any pending mining gains and advance the run counter if needed.
+		// Runs on the EDT, queued behind any cargo/prospector updates already posted, so the end-of-run write and
+		// state reset never race the EDT's mining upserts.
 		addDockedStateListener(docked -> {
 			if (docked) {
-				miningTab.onDocked();
+				runOnEdt(miningTab::onDocked);
 			}
 		});
 		this.nearbyTab = new NearbyTabPanel(systemTab, hoverSwitchEnabled);
@@ -885,6 +887,24 @@ public class EliteOverlayTabbedPane extends JPanel implements TabDockHost {
 		}
 	}
 
+	/**
+	 * Mining tab state is owned by the EDT (cargo and prospector updates are posted there). Journal-thread callers
+	 * post here instead of calling in directly; FIFO ordering of the EDT queue keeps dock/undock in journal order.
+	 */
+	private static void runOnEdt(Runnable r) {
+		if (SwingUtilities.isEventDispatchThread()) {
+			r.run();
+		} else {
+			SwingUtilities.invokeLater(() -> {
+				try {
+					r.run();
+				} catch (Exception e) {
+					ExceptionReporting.report(e, "Mining dock state");
+				}
+			});
+		}
+	}
+
 	private void setCurrentlyDocked(boolean docked) {
 		boolean previous = isCurrentlyDocked();
 		if (previous == docked) {
@@ -892,9 +912,9 @@ public class EliteOverlayTabbedPane extends JPanel implements TabDockHost {
 		}
 		systemTab.getState().setDocked(docked);
 		if (docked) {
-			miningTab.clearLastUndockTime();
+			runOnEdt(miningTab::clearLastUndockTime);
 		} else {
-			miningTab.onUndocked();
+			runOnEdt(miningTab::onUndocked);
 		}
 		for (Consumer<Boolean> c : dockedListeners) {
 			try {

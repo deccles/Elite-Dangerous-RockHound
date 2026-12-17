@@ -1,12 +1,12 @@
 package org.dce.ed.mining;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -178,12 +178,12 @@ public final class LocalCsvBackend implements ProspectorLogBackend {
         if (parent != null) {
             Files.createDirectories(parent);
         }
-        // Read existing rows (or start fresh).
-        List<ProspectorLogRow> existing;
+        // Read existing rows (or start fresh). Records we can't parse are kept verbatim and written back after the
+        // parsed rows, so a hand-edited or damaged line is never silently deleted by a save.
+        List<ProspectorLogRow> existing = new ArrayList<>();
+        List<String> unparsed = new ArrayList<>();
         if (Files.exists(file)) {
-            existing = readRowsFromFile(file);
-        } else {
-            existing = new ArrayList<>();
+            existing = readRowsFromFile(file, unparsed);
         }
 
         // Build a key index over existing rows so we can find matches and merge in place.
@@ -220,8 +220,29 @@ public final class LocalCsvBackend implements ProspectorLogBackend {
         for (ProspectorLogRow r : existing) {
             sb.append(formatRow(r, zone)).append('\n');
         }
-        Files.writeString(file, sb.toString(), StandardCharsets.UTF_8,
-                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        for (String rec : unparsed) {
+            sb.append(rec).append('\n');
+        }
+        writeFileAtomically(file, sb.toString());
+    }
+
+    /**
+     * Replace {@code file} with {@code content} without a window where it is empty or half-written: write a sibling
+     * temp file, then move it over the original. If anything fails the original is left untouched.
+     */
+    static void writeFileAtomically(Path file, String content) throws Exception {
+        Path dir = file.toAbsolutePath().getParent();
+        Path tmp = Files.createTempFile(dir, file.getFileName().toString() + ".", ".tmp");
+        try {
+            Files.writeString(tmp, content, StandardCharsets.UTF_8, StandardOpenOption.TRUNCATE_EXISTING);
+            try {
+                Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
     }
 
     /** Apply shared merge rules: incoming wins where set, except core/comments/duds which use shared helpers. */
@@ -413,16 +434,9 @@ public final class LocalCsvBackend implements ProspectorLogBackend {
             if (!Files.exists(file)) {
                 return ProspectorWriteResult.ok();
             }
-            List<String> lines = new ArrayList<>();
-            try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-                String header = reader.readLine();
-                if (header == null) return ProspectorWriteResult.ok();
-                lines.add(header);
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    lines.add(line);
-                }
-            }
+            // Quote-aware split so a comment containing a line break stays one record.
+            List<String> lines = splitCsvRecords(Files.readString(file, StandardCharsets.UTF_8));
+            if (lines.isEmpty()) return ProspectorWriteResult.ok();
             ZoneId zone = ZoneId.systemDefault();
             String endStr = endTime.atZone(zone).format(TIMESTAMP_FORMAT);
             String cmdr = commander != null ? commander.trim() : "";
@@ -442,13 +456,14 @@ public final class LocalCsvBackend implements ProspectorLogBackend {
                 cols.set(Col.END, endStr);
                 lines.set(updateLine, buildCsvLine16(cols));
             }
-            try (BufferedWriter writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8,
-                    StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.CREATE)) {
-                for (String l : lines) {
-                    writer.write(l);
-                    writer.write('\n');
-                }
+            if (updateLine < 0) {
+                return ProspectorWriteResult.ok();
             }
+            StringBuilder sb = new StringBuilder();
+            for (String l : lines) {
+                sb.append(l).append('\n');
+            }
+            writeFileAtomically(file, sb.toString());
             return ProspectorWriteResult.ok();
         } catch (Exception e) {
             return ProspectorWriteResult.failure(e.getMessage() != null ? e.getMessage() : "CSV update failed", e);
@@ -549,6 +564,14 @@ public final class LocalCsvBackend implements ProspectorLogBackend {
 
     /** Read all data rows from one CSV file, applying legacy header normalization. */
     private static List<ProspectorLogRow> readRowsFromFile(Path file) throws Exception {
+        return readRowsFromFile(file, null);
+    }
+
+    /**
+     * Read all data rows from one CSV file. When {@code unparsedOut} is non-null, every non-blank data record that
+     * did not produce a row is added to it verbatim (modern layout only; legacy files are rewritten as modern).
+     */
+    private static List<ProspectorLogRow> readRowsFromFile(Path file, List<String> unparsedOut) throws Exception {
         List<ProspectorLogRow> out = new ArrayList<>();
         // Read raw text and split into records using a quote-aware tokenizer so embedded newlines in escaped
         // comments are not split into separate rows.
@@ -581,14 +604,18 @@ public final class LocalCsvBackend implements ProspectorLogBackend {
                 String rec = records.get(i);
                 if (rec.trim().isEmpty()) continue;
                 List<String> cols = parseCsvLine(rec);
-                if (cols.size() < 9) continue;
-                try {
-                    ProspectorLogRow r = parseModernCsvRow(cols);
-                    if (r != null) {
-                        out.add(r);
+                ProspectorLogRow r = null;
+                if (cols.size() >= 9) {
+                    try {
+                        r = parseModernCsvRow(cols);
+                    } catch (Exception ignored) {
+                        // malformed line
                     }
-                } catch (Exception ignored) {
-                    // skip malformed line
+                }
+                if (r != null) {
+                    out.add(r);
+                } else if (unparsedOut != null) {
+                    unparsedOut.add(rec);
                 }
             }
         }

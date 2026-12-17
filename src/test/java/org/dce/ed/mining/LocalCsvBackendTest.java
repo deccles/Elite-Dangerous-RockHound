@@ -183,4 +183,56 @@ class LocalCsvBackendTest {
         assertEquals(1, rows.get(0).getRun());
         assertEquals("Legacy", rows.get(0).getCommanderName());
     }
+
+    private static final String HEADER16 =
+            "run,asteroid,timestamp,material,percent,before amount,after amount,actual,core,body,duds,commander,ship,comments,start time,end time\n";
+
+    @Test
+    void upsertRows_keepsRecordsItCannotParse(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("CMDR Keeper.csv");
+        String good = "1,A,2/16/2026 14:30:00,Tritium,10.00,0.00,1.00,1.00,-,Sol,0,Keeper,-,,,\n";
+        String blankRun = ",B,2/16/2026 14:31:00,Painite,10.00,0.00,1.00,1.00,-,Sol,0,Keeper,-,hand edit,,\n";
+        String shortRow = "oops,too,short\n";
+        Files.writeString(file, HEADER16 + good + blankRun + shortRow, StandardCharsets.UTF_8);
+
+        LocalCsvBackend backend = new LocalCsvBackend(dir);
+        Instant ts = Instant.parse("2026-02-16T14:40:00Z");
+        ProspectorWriteResult r = backend.upsertRowsResult(List.of(new ProspectorLogRow(
+                2, "A", "Sol", ts, "Platinum", 5, 0, 1, 1, "Keeper", "", "", 0, null, null, "")));
+        assertTrue(r.isOk());
+
+        String after = Files.readString(file, StandardCharsets.UTF_8);
+        assertTrue(after.contains(blankRun), "row with blank run must survive the rewrite");
+        assertTrue(after.contains(shortRow), "short row must survive the rewrite");
+        assertEquals(2, backend.loadRows().size());
+    }
+
+    @Test
+    void updateRunEndTimeResult_multiLineComment_staysOneRecord(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("CMDR Multi.csv");
+        String rA = "3,A,2/16/2026 14:30:00,Tritium,10.00,0.00,1.00,1.00,-,Sol,0,Multi,-,\"line one\nline two\","
+                + "2/16/2026 14:30:00,\n";
+        Files.writeString(file, HEADER16 + rA, StandardCharsets.UTF_8);
+
+        LocalCsvBackend backend = new LocalCsvBackend(dir);
+        Instant end = Instant.parse("2026-02-16T15:00:00Z");
+        assertTrue(backend.updateRunEndTimeResult("Multi", 3, end).isOk());
+
+        List<ProspectorLogRow> rows = backend.loadRows();
+        assertEquals(1, rows.size());
+        assertEquals("line one\nline two", rows.get(0).getComments());
+        assertEquals(end, rows.get(0).getRunEndTime());
+    }
+
+    @Test
+    void writeFileAtomically_replacesContentAndLeavesNoTempFile(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("CMDR Safe.csv");
+        Files.writeString(file, "original", StandardCharsets.UTF_8);
+        LocalCsvBackend.writeFileAtomically(file, "replaced");
+        assertEquals("replaced", Files.readString(file, StandardCharsets.UTF_8));
+        try (var listing = Files.list(dir)) {
+            assertEquals(0, listing.filter(p -> p.getFileName().toString().endsWith(".tmp")).count(),
+                    "no temp files left behind");
+        }
+    }
 }
