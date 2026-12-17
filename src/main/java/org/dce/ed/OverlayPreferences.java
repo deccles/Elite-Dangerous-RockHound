@@ -141,6 +141,7 @@ public final class OverlayPreferences {
     private static final String KEY_ENGINEERING_INCLUDE_MERC_COIN_GOALS =
             "overlay.engineering.includeMercCoinGoals";
     /** Last ship chosen in Add Goal; kept until the equipped ship changes. */
+    private static final String KEY_BIO_SCANNER_LAST_DRAWN_EPOCH_MS = "exobio.bioScannerLastDrawnEpochMs";
     private static final String KEY_ENGINEERING_ADD_GOAL_PREFERRED_SHIP_ID =
             "overlay.engineering.addGoal.preferredShipId";
     /** Equipped ship id when the preferred Add Goal ship was last set. */
@@ -746,6 +747,15 @@ public final class OverlayPreferences {
 
     public static void setEngineeringLowerSplitDividerLocation(int location) {
         PREFS.putInt(KEY_ENGINEERING_LOWER_SPLIT_DIVIDER, location);
+    }
+
+    /** Journal time the Genetic Sampler was last drawn on foot ({@link Long#MIN_VALUE} if never). */
+    public static long getBioScannerLastDrawnEpochMs() {
+        return PREFS.getLong(KEY_BIO_SCANNER_LAST_DRAWN_EPOCH_MS, Long.MIN_VALUE);
+    }
+
+    public static void setBioScannerLastDrawnEpochMs(long epochMs) {
+        PREFS.putLong(KEY_BIO_SCANNER_LAST_DRAWN_EPOCH_MS, epochMs);
     }
 
     /**

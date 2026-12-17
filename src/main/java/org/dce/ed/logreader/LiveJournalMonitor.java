@@ -69,6 +69,8 @@ public final class LiveJournalMonitor {
     private int lastStatusFireGroup = Integer.MIN_VALUE;
     private int lastStatusGuiFocus = Integer.MIN_VALUE;
     private int[] lastStatusPips;
+    /** On-foot tool/weapon; a change alone (e.g. drawing the Genetic Sampler) is dispatched. */
+    private String lastStatusSelectedWeapon;
 
     private static Map<String,LiveJournalMonitor> INSTANCE = new HashMap<String,LiveJournalMonitor>();
 
@@ -516,6 +518,18 @@ public final class LiveJournalMonitor {
                     lastStatusLatitude, lastStatusLongitude, lastStatusAltitude, lastStatusHeading,
                     lastStatusBodyName, lastStatusPlanetRadius, lastStatusBodyId,
                     lastStatusDestSystem, lastStatusDestBody, lastStatusDestName, lastStatusDestNameLocalised);
+
+            String selectedWeapon = null;
+            if (root.has("SelectedWeapon") && !root.get("SelectedWeapon").isJsonNull()) {
+                try {
+                    selectedWeapon = root.get("SelectedWeapon").getAsString();
+                } catch (Exception ignored) {
+                }
+            }
+            if (!Objects.equals(selectedWeapon, lastStatusSelectedWeapon)) {
+                meaningfulChange = true;
+            }
+            lastStatusSelectedWeapon = selectedWeapon;
 
             lastStatusTimestamp = ts;
             lastStatusFlags = flags;

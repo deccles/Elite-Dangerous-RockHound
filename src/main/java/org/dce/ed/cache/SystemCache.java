@@ -578,6 +578,9 @@ public final class SystemCache implements SystemStore {
             if (cb.analysedBioDisplayNames != null && !cb.analysedBioDisplayNames.isEmpty()) {
                 info.setAnalysedBioDisplayNames(new java.util.HashSet<>(cb.analysedBioDisplayNames));
             }
+            if (cb.unconfirmedBioCompletions != null && !cb.unconfirmedBioCompletions.isEmpty()) {
+                info.setUnconfirmedBioCompletions(cb.unconfirmedBioCompletions);
+            }
             boolean hasBioProgress = (cb.bioSampleCountsByDisplayName != null
                     && !cb.bioSampleCountsByDisplayName.isEmpty())
                     || (cb.abandonedBioSamplePointsByDisplayName != null
@@ -1273,6 +1276,12 @@ public final class SystemCache implements SystemStore {
                 cb.analysedBioDisplayNames = new java.util.HashSet<>(b.getAnalysedBioDisplayNames());
             } else {
                 cb.analysedBioDisplayNames = null;
+            }
+
+            if (b.getUnconfirmedBioCompletions() != null && !b.getUnconfirmedBioCompletions().isEmpty()) {
+                cb.unconfirmedBioCompletions = new java.util.HashMap<>(b.getUnconfirmedBioCompletions());
+            } else {
+                cb.unconfirmedBioCompletions = null;
             }
 
             if (b.isHighValue()) {

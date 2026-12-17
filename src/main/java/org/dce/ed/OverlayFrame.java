@@ -281,6 +281,11 @@ public class OverlayFrame extends JFrame implements OverlayUiPreviewHost {
                 true);
     }
 
+    public void warnScanAnimationNotFinished(org.dce.ed.exobiology.ScanAnimationGuard.QuickBoard qb) {
+        OPERATIONS_TTS.speakf(ScanAnimationWarner.QUICK_BOARD_SPEECH);
+        setTransientOverlayStatus(ScanAnimationWarner.statusMessage(qb), true);
+    }
+
     private void setTransientOverlayStatus(String message, boolean error) {
         Runnable apply = () -> {
             if (message == null || message.isBlank()) {
@@ -895,6 +900,10 @@ public class OverlayFrame extends JFrame implements OverlayUiPreviewHost {
         sessionSaveTimer.setRepeats(false);
         // Restore session_json into tabs/SystemState before LiveJournalMonitor listeners merge or save,
         // so SystemState matches SQLite before journal backlog is processed.
+        // Before journal listeners: last Genetic Sampler draw resolves quick-board "?" completions.
+        org.dce.ed.exobiology.BioScannerDrawn.installPersistence(
+                OverlayPreferences.getBioScannerLastDrawnEpochMs(),
+                OverlayPreferences::setBioScannerLastDrawnEpochMs);
         installSessionPersistence();
         // Register before any listener that starts LiveJournalMonitor so CarrierJump is not missed at startup.
         installCarrierJumpTitleUpdater();
@@ -951,6 +960,7 @@ public class OverlayFrame extends JFrame implements OverlayUiPreviewHost {
         tabs.getEngineeringTabPanel().setSessionStateChangeCallback(debouncedSave);
         tabs.getEngineeringTabPanel().setUnplannedCraftWarningCallback(this::warnUnplannedEngineeringCraft);
         OperationsWrongShipWarner.getInstance().setWarningCallback(this::warnWrongOperationsShip);
+        ScanAnimationWarner.getInstance().setWarningCallback(this::warnScanAnimationNotFinished);
         StationPadWarner.getInstance().setWarningCallback(msg -> setTransientOverlayStatus(msg, true));
         tabs.getBiologyTabPanel().setSessionStateChangeCallback(debouncedSave);
         NpcCrewTracker.getInstance().setSessionStateChangeCallback(debouncedSave);

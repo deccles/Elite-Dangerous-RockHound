@@ -1020,6 +1020,7 @@ public class EliteOverlayTabbedPane extends JPanel implements TabDockHost {
 		NpcCrewTracker.getInstance().applyJournalEvent(event);
 		BountyScanTracker.getInstance().applyJournalEvent(event);
 		OperationsWrongShipWarner.getInstance().applyJournalEvent(event);
+		ScanAnimationWarner.getInstance().applyJournalEvent(event);
 		StationPadWarner.getInstance().applyJournalEvent(event);
 		// CombatTargetTracker also receives events in processJournalEvent fan-out below.
 

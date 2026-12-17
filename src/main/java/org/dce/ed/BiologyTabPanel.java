@@ -183,6 +183,8 @@ private Double lastFootTravelUpDeg;
     private Double currentPlanetRadius;
     private String currentBodyName;
     private Integer currentBodyId;
+    private long lastSeenBioScannerDrawnEpochMs = Long.MIN_VALUE;
+
     /** Last commander mode from {@link StatusEvent} — classifies {@code Touchdown} when {@code PlayerControlled:false}. */
     private boolean commanderInSrv;
     private boolean lastCommanderAwayFromShip;
@@ -1127,6 +1129,13 @@ private Double lastFootTravelUpDeg;
         if (event instanceof StatusEvent) {
             StatusEvent e = (StatusEvent) event;
 
+            // Drawing the Genetic Sampler resolves "✓ ✓ ?" rows (System tab's processor records the draw first).
+            long drawn = org.dce.ed.exobiology.BioScannerDrawn.lastDrawnEpochMs();
+            if (drawn != lastSeenBioScannerDrawnEpochMs) {
+                lastSeenBioScannerDrawnEpochMs = drawn;
+                refreshTableForCurrentBody();
+            }
+
             Double newLat = e.getLatitude();
             Double newLon = e.getLongitude();
             Double newRadius = e.getPlanetRadius();
@@ -1288,7 +1297,8 @@ private Double lastFootTravelUpDeg;
             syncCurrentBodyFromScanOrganic(so);
         }
 
-        if (event instanceof BioScanPredictionEvent || event instanceof ScanOrganicEvent || event instanceof SaasignalsFoundEvent) {
+        if (event instanceof BioScanPredictionEvent || event instanceof ScanOrganicEvent || event instanceof SaasignalsFoundEvent
+                || event.getType() == EliteEventType.EMBARK || event.getType() == EliteEventType.DISEMBARK) {
             refreshTableForCurrentBody();
         }
     }
@@ -1458,6 +1468,7 @@ private List<BioRow> buildRows(BodyInfo body) {
             int countFromSnapshot = lookupCount(counts, r.displayName);
 
             r.analysed = body.isBioSpeciesAnalysed(r.displayName);
+            r.unconfirmed = r.analysed && body.isBioCompletionUnconfirmed(r.displayName);
             if (r.analysed) {
                 r.sampleCount = REQUIRED_SAMPLES;
                 if (ptsCount > 0) {
@@ -1897,6 +1908,9 @@ private List<BioRow> buildRows(BodyInfo body) {
     }
 
     private static Color colorForSamples(BioRow row) {
+        if (row != null && row.unconfirmed) {
+            return EdoUi.User.SECONDARY_HIGHLIGHT;
+        }
         if (row != null && row.analysed) {
             return EdoUi.User.PRIMARY_HIGHLIGHT;
         }
@@ -1914,6 +1928,8 @@ private List<BioRow> buildRows(BodyInfo body) {
         private final String displayName;
         private int sampleCount;
         private boolean analysed;
+        /** Analysed, but the commander boarded before the scanner animation finished. */
+        private boolean unconfirmed;
         private String creditsText = "";
         private String genusKey = "";
         private int requiredMeters;
@@ -2154,10 +2170,11 @@ private List<BioRow> buildRows(BodyInfo body) {
                         g2.setFont(checkFont);
 
                         FontMetrics checkFm = g2.getFontMetrics();
-                        String check = "\u2713";
-                        int checkW = checkFm.stringWidth(check);
 
+                        // Unconfirmed: last mark is "?" until the commander gets out again on this body.
                         for (int i = 0; i < 3; i++) {
+                            String check = (row.unconfirmed && i == 2) ? "?" : "\u2713";
+                            int checkW = checkFm.stringWidth(check);
                             int tx = x + (bubbleW - checkW) / 2;
                             int ty = yMid + (checkFm.getAscent() / 2) - 1;
                             g2.drawString(check, tx, ty);

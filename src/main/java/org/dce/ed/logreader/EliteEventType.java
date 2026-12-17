@@ -50,6 +50,8 @@ public enum EliteEventType {
     LIFTOFF("Liftoff"),
     LAUNCH_SRV("LaunchSRV"),
     DOCK_SRV("DockSRV"),
+    EMBARK("Embark"),
+    DISEMBARK("Disembark"),
     SRV_DESTROYED("SRVDestroyed"),
     CARGO("Cargo"),
     LOADOUT("Loadout"),
@@ -147,6 +149,8 @@ public enum EliteEventType {
             case CODEX_ENTRY -> "Codex discovery recorded.";
             case COMMANDER -> "Commander record written at session start.";
             case DOCK_SRV -> "SRV docked back into the mothership.";
+            case EMBARK -> "Commander boarded a ship, SRV or taxi.";
+            case DISEMBARK -> "Commander got out of a ship, SRV or taxi.";
             case DOCKED -> "Commander docked at a station or fleet carrier.";
             case ENGINEER_CRAFT -> "Module engineered at an engineer (materials consumed, grade applied).";
             case ENGINEER_CONTRIBUTION -> "Items or credits donated to unlock/progress an engineer.";

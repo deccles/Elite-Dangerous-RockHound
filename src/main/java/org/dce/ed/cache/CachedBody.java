@@ -117,6 +117,9 @@ public class CachedBody {
 
     /** Species that received ScanOrganic Analyse on this body. */
     public Set<String> analysedBioDisplayNames;
+
+    /** Analysed species boarded too quickly after (scanner may not have registered) → Embark epoch ms. */
+    public java.util.Map<String, Long> unconfirmedBioCompletions;
 	public Boolean wasMapped;
 	public Boolean wasDiscovered;
 	public Boolean wasFootfalled;

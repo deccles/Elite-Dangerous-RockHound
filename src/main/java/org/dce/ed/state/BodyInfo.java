@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.dce.ed.BioColonyDistance;
+import org.dce.ed.exobiology.BioScannerDrawn;
 import org.dce.ed.exobiology.BodyAttributes;
 import org.dce.ed.exobiology.ExobiologyData;
 import org.dce.ed.exobiology.ExobiologyData.AtmosphereType;
@@ -189,6 +190,8 @@ public class BodyInfo {
 	private java.util.Set<String> observedBioDisplayNames;
 	/** Species that received ScanOrganic {@code Analyse} on this body (true 3/3 completion). */
 	private Set<String> analysedBioDisplayNames;
+	/** Analysed species boarded too quickly after, with the Embark time (see {@link #markBioCompletionUnconfirmed}). */
+	private Map<String, Long> unconfirmedBioCompletions;
 	// Observed genera from DSS or ScanOrganic
 	private Set<String> observedGenusPrefixes;
 	private String parentStar;
@@ -316,6 +319,69 @@ public class BodyInfo {
 				continue;
 			}
 			analysedBioDisplayNames.add(canonBioName(n));
+		}
+	}
+
+	/**
+	 * Marks an analysed species as an unconfirmed completion: the commander boarded within a few seconds of
+	 * {@code Analyse}, so the in-game scanner may not have registered it. The species stays analysed (the
+	 * journal did report it); the flag only lasts until the Genetic Sampler is next drawn on foot, anywhere
+	 * ({@link BioScannerDrawn}).
+	 *
+	 * @param boardedAtEpochMs journal time of the {@code Embark}
+	 */
+	public void markBioCompletionUnconfirmed(String displayName, long boardedAtEpochMs) {
+		if (displayName == null || displayName.isBlank() || !isBioSpeciesAnalysed(displayName)) {
+			return;
+		}
+		if (unconfirmedBioCompletions == null) {
+			unconfirmedBioCompletions = new HashMap<>();
+		}
+		unconfirmedBioCompletions.put(canonBioName(displayName), Long.valueOf(boardedAtEpochMs));
+	}
+
+	public boolean isBioCompletionUnconfirmed(String displayName) {
+		if (displayName == null || displayName.isBlank() || unconfirmedBioCompletions == null) {
+			return false;
+		}
+		String key = canonBioName(displayName);
+		long drawn = BioScannerDrawn.lastDrawnEpochMs();
+		for (Map.Entry<String, Long> e : unconfirmedBioCompletions.entrySet()) {
+			if (e.getKey() != null && e.getKey().equalsIgnoreCase(key)
+					&& e.getValue() != null && e.getValue().longValue() >= drawn) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Drops flags resolved by a sampler draw at or before {@code drawnEpochMs}; true when any were dropped. */
+	public boolean pruneConfirmedBioCompletions(long drawnEpochMs) {
+		if (unconfirmedBioCompletions == null) {
+			return false;
+		}
+		boolean changed = unconfirmedBioCompletions.values()
+				.removeIf(t -> t == null || t.longValue() < drawnEpochMs);
+		if (unconfirmedBioCompletions.isEmpty()) {
+			unconfirmedBioCompletions = null;
+		}
+		return changed;
+	}
+
+	public Map<String, Long> getUnconfirmedBioCompletions() {
+		return unconfirmedBioCompletions;
+	}
+
+	public void setUnconfirmedBioCompletions(Map<String, Long> byName) {
+		if (byName == null || byName.isEmpty()) {
+			unconfirmedBioCompletions = null;
+			return;
+		}
+		unconfirmedBioCompletions = new HashMap<>();
+		for (Map.Entry<String, Long> e : byName.entrySet()) {
+			if (e.getKey() != null && !e.getKey().isBlank() && e.getValue() != null) {
+				unconfirmedBioCompletions.put(canonBioName(e.getKey()), e.getValue());
+			}
 		}
 	}
 

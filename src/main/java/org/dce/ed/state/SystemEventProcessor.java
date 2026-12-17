@@ -36,6 +36,8 @@ import org.dce.ed.logreader.event.ScanBaryCentreEvent;
 import org.dce.ed.logreader.event.ScanEvent;
 import org.dce.ed.logreader.event.ScanOrganicEvent;
 import org.dce.ed.logreader.event.StatusEvent;
+import org.dce.ed.exobiology.BioScannerDrawn;
+import org.dce.ed.exobiology.ScanAnimationGuard;
 import org.dce.ed.logreader.event.SupercruiseExitEvent;
 import org.dce.ed.util.EdsmClient;
 import org.dce.ed.util.FirstBonusHelper;
@@ -62,6 +64,7 @@ public class SystemEventProcessor {
     private Double lastLongitude;
     private String lastBodyName;
     private boolean lastOnFootOrSrv;
+    private final ScanAnimationGuard scanAnimationGuard = new ScanAnimationGuard();
     private final FleetCarrierCommanderPresence fleetCarrierPresence = new FleetCarrierCommanderPresence();
 
     public SystemEventProcessor(String clientKey, SystemState state) {
@@ -79,6 +82,8 @@ public class SystemEventProcessor {
      * Entry point: consume any event and update SystemState.
      */
     public void handleEvent(EliteLogEvent event) {
+        applyScanAnimationGuard(event);
+
         if (event instanceof StatusEvent) {
             handleStatus((StatusEvent) event);
             return;
@@ -742,6 +747,51 @@ public class SystemEventProcessor {
     // ---------------------------------------------------------------------
     // ScanOrganic – the most important exobiology event
     // ---------------------------------------------------------------------
+
+    /**
+     * Boarding within {@link ScanAnimationGuard#QUICK_BOARD} of a genus-completing {@code Analyse} flags that
+     * species as an unconfirmed completion; drawing the Genetic Sampler on foot afterwards (any body) resolves it.
+     */
+    private void applyScanAnimationGuard(EliteLogEvent event) {
+        if (event == null) {
+            return;
+        }
+        scanAnimationGuard.onEvent(event).ifPresent(qb -> {
+            if (!isCurrentSystem(qb.systemAddress())) {
+                return;
+            }
+            BodyInfo body = state.getBodies().get(qb.bodyId());
+            String displayName = bioDisplayName(qb.analyse());
+            if (body != null && displayName != null) {
+                body.markBioCompletionUnconfirmed(displayName, qb.boardedAt().toEpochMilli());
+            }
+        });
+        if (event instanceof StatusEvent se && se.getTimestamp() != null && BioScannerDrawn.isSamplerDrawn(se)) {
+            long drawnMs = se.getTimestamp().toEpochMilli();
+            if (BioScannerDrawn.markDrawn(drawnMs)) {
+                for (BodyInfo b : state.getBodies().values()) {
+                    b.pruneConfirmedBioCompletions(drawnMs);
+                }
+            }
+        }
+    }
+
+    private boolean isCurrentSystem(long systemAddress) {
+        return systemAddress == 0L || state.getSystemAddress() == 0L || state.getSystemAddress() == systemAddress;
+    }
+
+    /** "Genus Species" as stored on {@link BodyInfo}; same construction as {@link #handleScanOrganic}. */
+    static String bioDisplayName(ScanOrganicEvent e) {
+        String genusName = firstNonBlank(e.getGenusLocalised(), e.getGenus());
+        String speciesName = firstNonBlank(e.getSpeciesLocalised(), e.getSpecies());
+        if (genusName == null || genusName.isEmpty()) {
+            return null;
+        }
+        if (speciesName != null && speciesName.startsWith(genusName + " ")) {
+            speciesName = speciesName.replace(genusName, "").trim();
+        }
+        return (speciesName != null && !speciesName.isEmpty()) ? genusName + " " + speciesName : genusName;
+    }
 
     private void handleScanOrganic(ScanOrganicEvent e) {
         if (e.getSystemAddress() != 0L && state.getSystemAddress() == 0L) {

@@ -84,6 +84,7 @@ public final class VoiceCacheWarmer {
             "First Discovered System",
             NpcCrewTracker.FIGHTER_PILOT_REMINDER_SPEECH,
             org.dce.ed.OperationsWrongShipWarner.WRONG_SHIP_SPEECH,
+            org.dce.ed.ScanAnimationWarner.QUICK_BOARD_SPEECH,
             BountyScanTracker.FIRST_BOUNTY_SPEECH,
             BountyScanTracker.ADDITIONAL_BOUNTY_SPEECH,
             org.dce.ed.mission.MissionSpeechTracker.TARGET_DESTROYED_SPEECH,
