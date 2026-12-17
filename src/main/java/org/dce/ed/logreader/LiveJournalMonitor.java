@@ -85,6 +85,11 @@ public final class LiveJournalMonitor {
     private Instant lastJournalIoErrorLog;
     private Instant lastListenerErrorLog;
     private Instant lastParseErrorLog;
+    private final Object statusPollLock = new Object();
+
+    /** Cursor progress not yet written to disk (flushed at the end of each read pass). */
+    private boolean cursorPending;
+    private Path pendingCursorFile;
 
     private String clientKey;
 
@@ -195,6 +200,13 @@ public final class LiveJournalMonitor {
                 Path latest = findLatestJournalFile(journalDir);
 
                 if (!Objects.equals(latest, currentFile)) {
+                    if (currentFile != null && latest != null) {
+                        // Elite may have appended the old file's last events (e.g. Shutdown, or the
+                        // lines before a Continued split) after our previous poll. Read them before
+                        // moving on, or they are never dispatched.
+                        filePointer = readFromFile(currentFile, filePointer, skipTimestampFilterOnce);
+                        skipTimestampFilterOnce = false;
+                    }
                     currentFile = latest;
 
                     if (currentFile != null) {
@@ -338,6 +350,15 @@ public final class LiveJournalMonitor {
     }
 
     private void pollStatusFileWithRetry() {
+        // Called from the watcher thread, the worker's seed poll and the polling fallback.
+        // pollStatusFile compares against and updates the lastStatus* snapshot, so only one
+        // thread may run it at a time or the same change is dispatched twice (or lost).
+        synchronized (statusPollLock) {
+            pollStatusFileWithRetryLocked();
+        }
+    }
+
+    private void pollStatusFileWithRetryLocked() {
         try {
             pollStatusFile();
         } catch (RuntimeException ex) {
@@ -744,6 +765,10 @@ public final class LiveJournalMonitor {
                         dispatch(event);
                         newPos = afterLine;
                         updateCursorIfNeeded(ts, file, newPos);
+                        if (ts != null) {
+                            cursorPending = true;
+                            pendingCursorFile = file;
+                        }
                     } else {
                         newPos = afterLine;
                     }
@@ -766,7 +791,32 @@ public final class LiveJournalMonitor {
             maybeLogJournalIoError(file, ex);
         }
 
+        // The in-loop write is throttled to once a second, so the tail of a burst would otherwise
+        // never be saved and get dispatched again after a restart (double-counted bounties).
+        flushCursor(newPos);
         return newPos;
+    }
+
+    private void flushCursor(long byteOffset) {
+        if (!cursorPending || lastProcessedJournalTimestamp == null) {
+            return;
+        }
+        cursorPending = false;
+        writeCursor(pendingCursorFile, byteOffset);
+    }
+
+    private void writeCursor(Path journalFile, long byteOffset) {
+        lastCursorPersistAt = Instant.now();
+        String fileName = journalFile != null && journalFile.getFileName() != null
+                ? journalFile.getFileName().toString()
+                : null;
+        JournalImportCursor.write(journalDirectory,
+                new JournalImportCursor.TailPosition(lastProcessedJournalTimestamp, fileName, byteOffset));
+    }
+
+    /** Test hook: where the tail cursor is written. */
+    void setJournalDirectoryForTest(Path dir) {
+        this.journalDirectory = dir;
     }
 
     private void updateCursorIfNeeded(Instant eventTimestamp, Path journalFile, long byteOffset) {
@@ -781,12 +831,7 @@ public final class LiveJournalMonitor {
         if (lastCursorPersistAt != null && Duration.between(lastCursorPersistAt, now).toMillis() < 1000) {
             return;
         }
-        lastCursorPersistAt = now;
-        String fileName = journalFile != null && journalFile.getFileName() != null
-                ? journalFile.getFileName().toString()
-                : null;
-        JournalImportCursor.write(journalDirectory,
-                new JournalImportCursor.TailPosition(lastProcessedJournalTimestamp, fileName, byteOffset));
+        writeCursor(journalFile, byteOffset);
     }
 
     private void maybeLogJournalIoError(Path file, IOException ex) {
