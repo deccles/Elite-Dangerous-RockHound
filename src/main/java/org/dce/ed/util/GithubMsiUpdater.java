@@ -175,6 +175,12 @@ public final class GithubMsiUpdater {
      * - Otherwise calls callback with null.
      */
     public static void checkForStatusBar(Component parent, Consumer<UpdateCheckResult> callback) {
+        if (isRunningFromIde()) {
+            if (callback != null) {
+                callback.accept(null);
+            }
+            return;
+        }
         SwingWorker<Void, Void> worker = new SwingWorker<>() {
             private String currentVersion;
             private String latestVersion;
@@ -582,6 +588,10 @@ public final class GithubMsiUpdater {
         // - no "No update available" dialog
         // - no "No MSI found" dialog
         // - only show UI if update exists and can be installed
+        // - never runs from the IDE (unpackaged classes)
+        if (isRunningFromIde()) {
+            return;
+        }
         Cursor oldCursor = parent != null ? parent.getCursor() : null;
 
         SwingWorker<Void, Void> worker = new SwingWorker<Void, Void>() {
@@ -624,10 +634,13 @@ public final class GithubMsiUpdater {
                     return;
                 }
 
-                if (currentVersion != null && !currentVersion.isBlank() && !"(unknown)".equals(currentVersion)) {
-                    if (compareVersions(latestVersion, currentVersion) <= 0) {
-                        return;
-                    }
+                // Unknown version means we're running from the IDE / unpackaged classes: never prompt.
+                if (currentVersion == null || currentVersion.isBlank() || "(unknown)".equals(currentVersion)) {
+                    return;
+                }
+
+                if (compareVersions(latestVersion, currentVersion) <= 0) {
+                    return;
                 }
 
                 // Only prompt if an update is actually available.
@@ -691,6 +704,23 @@ public final class GithubMsiUpdater {
             tag = tag.substring(1);
         }
         return tag;
+    }
+
+    /**
+     * True when classes are loaded from a directory (e.g. target/classes in the IDE) rather than a jar.
+     * Eclipse/m2e writes pom.properties into target/classes, so the version alone can't tell us this.
+     */
+    private static boolean isRunningFromIde() {
+        try {
+            var codeSource = GithubMsiUpdater.class.getProtectionDomain().getCodeSource();
+            if (codeSource == null || codeSource.getLocation() == null) {
+                return false;
+            }
+            URI loc = codeSource.getLocation().toURI();
+            return "file".equalsIgnoreCase(loc.getScheme()) && Files.isDirectory(Path.of(loc));
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     private static String readCurrentVersion() {
