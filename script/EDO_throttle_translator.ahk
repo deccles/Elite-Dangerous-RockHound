@@ -121,6 +121,8 @@ global lastGuiFocus := -1
 global lastOnFoot := false
 global lastDocked := false
 global statusReadOk := false
+global statusLastGoodTick := 0
+global statusStaleMs := 500
 global guiDriveUpSent := false
 global guiDriveDownSent := false
 global lastGuiDriveTick := 0
@@ -767,11 +769,12 @@ PollStatus() {
             return
 
         global statusJsonPath, lastGuiFocus, lastOnFoot, lastDocked, statusReadOk
+        global statusLastGoodTick, statusStaleMs
 
         try {
             txt := FileRead(statusJsonPath, "UTF-8")
         } catch {
-            statusReadOk := false
+            statusReadOk := StatusReadStillOk(statusLastGoodTick, A_TickCount, statusStaleMs)
             return
         }
 
@@ -793,8 +796,10 @@ PollStatus() {
             lastOnFoot := of
             lastDocked := (fl & 1) != 0
             statusReadOk := true
+            statusLastGoodTick := A_TickCount
         } else {
-            statusReadOk := false
+            ; Half-written file: keep the last good status briefly.
+            statusReadOk := StatusReadStillOk(statusLastGoodTick, A_TickCount, statusStaleMs)
         }
 
         if (statusReadOk && ((lastGuiFocus > 0) || lastDocked || (gateOnFoot && lastOnFoot))) {
