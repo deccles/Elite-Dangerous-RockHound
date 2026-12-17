@@ -12,10 +12,10 @@ import java.nio.file.WatchService;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -72,7 +72,7 @@ public final class LiveJournalMonitor {
     /** On-foot tool/weapon; a change alone (e.g. drawing the Genetic Sampler) is dispatched. */
     private String lastStatusSelectedWeapon;
 
-    private static Map<String,LiveJournalMonitor> INSTANCE = new HashMap<String,LiveJournalMonitor>();
+    private static final Map<String, LiveJournalMonitor> INSTANCE = new ConcurrentHashMap<>();
 
     private final CopyOnWriteArrayList<Consumer<EliteLogEvent>> listeners =
             new CopyOnWriteArrayList<>();
@@ -108,11 +108,8 @@ public final class LiveJournalMonitor {
     }
 
     public static LiveJournalMonitor getInstance(String clientKey) {
-        LiveJournalMonitor liveJournalMonitor = INSTANCE.get(clientKey);
-        if (liveJournalMonitor == null) {
-            INSTANCE.put(clientKey,  new LiveJournalMonitor(clientKey));
-        }
-        return INSTANCE.get(clientKey);
+        // Atomic: two threads asking at once must get the same monitor, not one each.
+        return INSTANCE.computeIfAbsent(clientKey, LiveJournalMonitor::new);
     }
 
     public void addListener(Consumer<EliteLogEvent> listener) {

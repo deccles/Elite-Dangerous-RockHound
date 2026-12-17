@@ -50,6 +50,9 @@ import org.dce.ed.util.FirstBonusHelper;
  */
 public class RescanJournalsMain {
 
+	/** Events between SQLite checkpoint commits during a bulk replay (well under a second of work). */
+	static final int BULK_COMMIT_CHECKPOINT_EVENTS = 2000;
+
 	/** Console/UI replay progress: at most about one line every 2s or 10k events. */
 	private static final int REPLAY_PROGRESS_EVERY_EVENTS = 10_000;
 	private static final long REPLAY_PROGRESS_INTERVAL_NS = 2_000_000_000L;
@@ -308,6 +311,11 @@ public class RescanJournalsMain {
 			EliteLogEvent event = events.get(eventIndex);
 			lastReplayProgressNs = maybeReportReplayProgress(progress, eventIndex, eventCount, systemsStored,
 					replayStartNs, lastReplayProgressNs, lastReportedPercent);
+			// The live app shares this connection: checkpoint often so its writes are durable and a
+			// failed final commit can only roll back the last few seconds.
+			if (eventIndex > 0 && eventIndex % BULK_COMMIT_CHECKPOINT_EVENTS == 0) {
+				cache.commitBulkSqliteCheckpoint();
+			}
 			Instant ts = event.getTimestamp();
 			if (ts != null && (newestEventTimestamp == null || ts.isAfter(newestEventTimestamp))) {
 				newestEventTimestamp = ts;

@@ -22,6 +22,7 @@ import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JProgressBar;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 
 import com.google.gson.JsonArray;
@@ -310,42 +311,72 @@ public final class GithubMsiUpdater {
                     String msiPath = downloaded.toAbsolutePath().toString();
                     String exePath = exe.toAbsolutePath().toString();
 
-                    // Inner command runs ELEVATED. No .ps1 involved.
+                    // Inner command runs ELEVATED. No .ps1 involved. Single-quoted literals so a
+                    // '$' or '`' in a path is not expanded (escapeForPowershell doubles single quotes).
                     String inner =
-                            "$msi = \"" + escapeForPowershell(msiPath) + "\"; " +
-                            "$exe = \"" + escapeForPowershell(exePath) + "\"; " +
-                            "$args = \"/i `\"$msi`\" /passive /norestart\"; " +
-                            "$p = Start-Process -FilePath \"msiexec.exe\" -ArgumentList $args -Wait -PassThru; " +
-                            "    Start-Sleep -Seconds 1; " +
-                            "    Start-Process -FilePath $exe; ";
+                            "$msi = '" + escapeForPowershell(msiPath) + "'; " +
+                            "$exe = '" + escapeForPowershell(exePath) + "'; " +
+                            // Give RockHound a moment to exit so the MSI can replace its files.
+                            "Start-Sleep -Seconds 2; " +
+                            "$p = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', ('\"' + $msi + '\"'), '/passive', '/norestart') -Wait -PassThru; " +
+                            "Start-Sleep -Seconds 1; " +
+                            "Start-Process -FilePath $exe; ";
 
                     String innerEncoded = toPowershellEncodedCommand(inner);
 
-                    // Outer command just triggers UAC once and runs the encoded inner command elevated.
+                    // Outer command triggers UAC once and runs the encoded inner command elevated.
+                    // Its exit code says whether elevation happened: Start-Process -Verb RunAs throws
+                    // when the user declines the prompt, so exit 1223 (ERROR_CANCELLED) then.
                     String outer =
-                            "Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList @(" +
-                            "    '-NoProfile'," +
-                            "    '-EncodedCommand'," +
-                            "    '" + innerEncoded + "'" +
-                            ")";
+                            "try { " +
+                            "Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ErrorAction Stop -ArgumentList @(" +
+                            "'-NoProfile', '-EncodedCommand', '" + innerEncoded + "'" +
+                            "); exit 0 " +
+                            "} catch { exit 1223 }";
 
                     String outerEncoded = toPowershellEncodedCommand(outer);
+                    Path msiForMessage = downloaded.toAbsolutePath();
 
-                    Process p = new ProcessBuilder(
-                            "powershell.exe",
-                            "-NoProfile",
-                            "-EncodedCommand",
-                            outerEncoded
-                    ).start();
-
-                    // Give Windows time to spawn the elevated process
-                    try {
-                        Thread.sleep(1500);
-                    } catch (InterruptedException ignored) {
-                    }
-
-                    // Now exit so MSI can replace files
-                    System.exit(0);
+                    // Wait for the UAC answer off the EDT; quit only once the elevated installer
+                    // has actually started. Declining (or a failure) keeps RockHound running.
+                    Thread launcher = new Thread(() -> {
+                        int exit;
+                        String error = null;
+                        try {
+                            Process p = new ProcessBuilder(
+                                    "powershell.exe",
+                                    "-NoProfile",
+                                    "-EncodedCommand",
+                                    outerEncoded
+                            ).redirectErrorStream(true)
+                             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                             .start();
+                            if (p.waitFor(10, java.util.concurrent.TimeUnit.MINUTES)) {
+                                exit = p.exitValue();
+                            } else {
+                                p.destroy();
+                                exit = -1;
+                                error = "Timed out waiting for the administrator prompt.";
+                            }
+                        } catch (Exception ex) {
+                            exit = -1;
+                            error = safeMessage(ex);
+                        }
+                        if (exit == 0) {
+                            // Elevated installer is running; exit so the MSI can replace files.
+                            System.exit(0);
+                            return;
+                        }
+                        String reason = exit == 1223
+                                ? "The administrator prompt was declined, so the update was not installed."
+                                : "Couldn't start the installer" + (error != null ? ":\n" + error : ".");
+                        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(parent,
+                                reason + "\n\nYou can run the downloaded installer yourself:\n" + msiForMessage,
+                                "Update Not Installed",
+                                JOptionPane.WARNING_MESSAGE));
+                    }, "RockHound-UpdateLauncher");
+                    launcher.setDaemon(true);
+                    launcher.start();
 
                 } catch (Exception ex) {
                     JOptionPane.showMessageDialog(parent,

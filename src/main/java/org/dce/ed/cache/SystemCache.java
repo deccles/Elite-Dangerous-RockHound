@@ -1383,8 +1383,13 @@ public final class SystemCache implements SystemStore {
     /**
      * Coalesce SQLite commits for the duration of a bulk journal replay.
      * Nested / no-op when already in a transaction or SQLite is unavailable.
+     * <p>
+     * The connection is shared with the live app, so live writes made during the replay land in this
+     * transaction too. Callers must {@link #commitBulkSqliteCheckpoint()} regularly so a crash, quit or
+     * failed commit loses at most a few seconds of live writes, not everything since the rescan began.
+     * Synchronized so auto-commit is never toggled in the middle of a live write.
      */
-    public void beginBulkSqliteTransaction() {
+    public synchronized void beginBulkSqliteTransaction() {
         if (!sqliteReady || sqliteConnection == null) {
             return;
         }
@@ -1398,8 +1403,25 @@ public final class SystemCache implements SystemStore {
         }
     }
 
+    /**
+     * Commit what the bulk transaction holds so far (replay rows and any live writes) and keep
+     * the transaction open. No-op outside a bulk transaction.
+     */
+    public synchronized void commitBulkSqliteCheckpoint() {
+        if (sqliteConnection == null) {
+            return;
+        }
+        try {
+            if (!sqliteConnection.getAutoCommit()) {
+                sqliteConnection.commit();
+            }
+        } catch (SQLException ex) {
+            System.err.println("SystemCache: bulk SQLite checkpoint commit failed: " + ex.getMessage());
+        }
+    }
+
     /** Commit (or roll back) and restore auto-commit after {@link #beginBulkSqliteTransaction()}. */
-    public void endBulkSqliteTransaction() {
+    public synchronized void endBulkSqliteTransaction() {
         if (sqliteConnection == null) {
             return;
         }
