@@ -46,6 +46,7 @@ import javax.swing.border.LineBorder;
 import org.dce.ed.ui.OverlayBackgroundPanel;
 import org.dce.ed.ui.PassThroughTooltipSupport;
 import org.dce.ed.ui.PassThroughCursorOverlay;
+import org.dce.ed.ui.OverlayNoActivateSupport;
 import org.dce.ed.ui.WindowEdgeResizeSupport;
 import org.dce.ed.exobiology.ExobiologyData;
 import org.dce.ed.cache.SystemCache;
@@ -811,13 +812,18 @@ public class OverlayFrame extends JFrame implements OverlayUiPreviewHost {
             @Override
             public void componentResized(ComponentEvent e) {
                 reapplyNativeMousePassThroughIfEnabled();
+                scheduleBoundsPersist();
             }
 
             @Override
             public void componentMoved(ComponentEvent e) {
                 reapplyNativeMousePassThroughIfEnabled();
+                scheduleBoundsPersist();
             }
         });
+
+        // In Selective/Full, clicks that land on the overlay must not pull focus away from Elite.
+        OverlayNoActivateSupport.install(this, () -> mouseInteractionMode.isPassThroughLike());
 
         installPassThroughPaintGuard();
         installPassThroughHierarchyGuard();
@@ -1964,6 +1970,24 @@ private void refreshPassThroughUnifiedStatus() {
         int px = (int) Math.round(16 * scale); // was smaller/lower
         return Math.max(px, 16);
     }
+    /**
+     * Saves the window position shortly after the user moves or resizes it. Bounds used to be saved only on a
+     * clean exit, so stopping the app any other way (IDE terminate, crash, logoff) restored a stale position.
+     */
+    private final Timer boundsPersistTimer = new Timer(750, e -> {
+        if (isShowing() && !isWindowMaximizedOrFullScreen(this)) {
+            persistPassThroughBoundsRectangle(windowOuterRectangle(this));
+        }
+    });
+
+    private void scheduleBoundsPersist() {
+        if (!isShowing()) {
+            return;
+        }
+        boundsPersistTimer.setRepeats(false);
+        boundsPersistTimer.restart();
+    }
+
     public void showOverlay() {
         setVisible(true);
 
@@ -2082,6 +2106,7 @@ private void refreshPassThroughUnifiedStatus() {
             System.out.println("Mouse interaction mode: " + next);
         }
         applyPassThrough(next.isPassThroughLike());
+        OverlayNoActivateSupport.apply(this, next.isPassThroughLike());
         if (titleBar != null) {
             titleBar.setMouseInteractionMode(next);
         }

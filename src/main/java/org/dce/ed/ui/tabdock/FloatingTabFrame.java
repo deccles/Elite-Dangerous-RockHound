@@ -40,6 +40,7 @@ import org.dce.ed.TitleBarPanel;
 import org.dce.ed.ui.EdoSurface;
 import org.dce.ed.ui.EdoUi;
 import org.dce.ed.ui.OverlayBackgroundPanel;
+import org.dce.ed.ui.OverlayNoActivateSupport;
 import org.dce.ed.ui.PassThroughCursorOverlay;
 import org.dce.ed.ui.ScrollableTabBar;
 import org.dce.ed.ui.WindowEdgeResizeSupport;
@@ -244,6 +245,8 @@ public final class FloatingTabFrame extends JFrame implements TabDockHost {
         WindowEdgeResizeSupport.install(this);
         applyOverlayBackgroundFromPreferences(mouseInteractionMode.isPassThroughLike());
         org.dce.ed.ui.EdoWindowIconify.watch(this);
+        // In Selective/Full, clicks that land on this window must not pull focus away from Elite.
+        OverlayNoActivateSupport.install(this, () -> mouseInteractionMode.isPassThroughLike());
 
         addWindowListener(new WindowAdapter() {
             @Override
@@ -346,6 +349,7 @@ public final class FloatingTabFrame extends JFrame implements TabDockHost {
         mouseModeButton.setMouseInteractionMode(next);
         applyOverlayBackgroundFromPreferences(next.isPassThroughLike());
         applyPassThrough(next.isPassThroughLike());
+        OverlayNoActivateSupport.apply(this, next.isPassThroughLike());
         updateNativeStyleTimer();
         if (notify) {
             Consumer<FloatingTabFrame> c = onMouseModeChanged;

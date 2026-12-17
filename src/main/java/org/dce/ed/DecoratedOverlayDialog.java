@@ -97,6 +97,29 @@ public class DecoratedOverlayDialog extends JFrame implements OverlayUiPreviewHo
 
 		AppIconUtil.applyAppIcon(this, AppIconUtil.APP_ICON_RESOURCE);
 
+		// Save position shortly after a move/resize, not only on a clean exit.
+		javax.swing.Timer boundsPersistTimer = new javax.swing.Timer(750, e -> {
+			if (isShowing() && !OverlayFrame.isWindowMaximizedOrFullScreen(this)) {
+				OverlayFrame.persistOuterBounds(this);
+			}
+		});
+		boundsPersistTimer.setRepeats(false);
+		addComponentListener(new java.awt.event.ComponentAdapter() {
+			@Override
+			public void componentMoved(java.awt.event.ComponentEvent e) {
+				if (isShowing()) {
+					boundsPersistTimer.restart();
+				}
+			}
+
+			@Override
+			public void componentResized(java.awt.event.ComponentEvent e) {
+				if (isShowing()) {
+					boundsPersistTimer.restart();
+				}
+			}
+		});
+
 		addWindowListener(new WindowAdapter() {
 
 		    @Override
