@@ -60,8 +60,8 @@ public class SystemState {
     // null = unknown, true = yes, false = known not complete (if you want that later)
     private Boolean allBodiesFound;
 
-    // Body ID → BodyInfo
-    private final Map<Integer, BodyInfo> bodies = new HashMap<>();
+    // Body ID → BodyInfo. Concurrent: written off the EDT while the UI iterates it (see BodyMap).
+    private final Map<Integer, BodyInfo> bodies = new BodyMap();
 
     /** Append-only Scan / ScanBaryCentre log for journal-authoritative system model rebuild. */
     private final List<JournalRecord> journalEventLog = new ArrayList<>();

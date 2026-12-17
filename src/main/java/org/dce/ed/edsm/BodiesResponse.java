@@ -31,7 +31,10 @@ public class BodiesResponse {
 		public String date;
     }
     public static class Body {
+        /** EDSM database primary key. NOT the journal BodyID. */
         public long id;
+        /** Journal {@code BodyID} (EDSM "bodyId"); null when EDSM does not know it. */
+        public Integer bodyId;
         public String name;
 
         // High-level type info

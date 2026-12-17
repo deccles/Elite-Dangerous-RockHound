@@ -53,6 +53,35 @@ class EdsmJournalBodyIdBridgeTest {
         assertFalse(EdsmJournalBodyIdBridge.isArrivalStar(planet, "Eol Prou LW-L c8-75"));
     }
 
+    @Test
+    void journalBodyId_prefersEdsmBodyIdOverPrimaryKey() {
+        // Real EDSM data for Sol: Jupiter has EDSM id 48 but journal BodyID 7.
+        BodiesResponse.Body jupiter = new BodiesResponse.Body();
+        jupiter.id = 48;
+        jupiter.bodyId = 7;
+        jupiter.name = "Jupiter";
+        jupiter.type = "Planet";
+        assertEquals(7, EdsmJournalBodyIdBridge.journalBodyId(jupiter, "Sol"));
+        assertEquals(7, EdsmJournalBodyIdBridge.resolveJournalBodyId(jupiter, "Sol"));
+    }
+
+    @Test
+    void journalBodyId_nullWithoutBodyIdUnlessArrivalStar() {
+        BodiesResponse.Body planet = new BodiesResponse.Body();
+        planet.id = 48;
+        planet.name = "Sol 5";
+        planet.type = "Planet";
+        assertNull(EdsmJournalBodyIdBridge.journalBodyId(planet, "Sol"));
+        assertEquals(0, EdsmJournalBodyIdBridge.journalBodyId(star(3794, "Sol"), "Sol"));
+    }
+
+    @Test
+    void buildEdsmToJournalIdMap_emptyWhenArrivalStarHasBodyId() {
+        BodiesResponse.Body sol = star(3794, "Sol");
+        sol.bodyId = 0;
+        assertTrue(EdsmJournalBodyIdBridge.buildEdsmToJournalIdMap("Sol", List.of(sol)).isEmpty());
+    }
+
     private static BodiesResponse.Body star(long id, String name) {
         BodiesResponse.Body b = new BodiesResponse.Body();
         b.id = id;

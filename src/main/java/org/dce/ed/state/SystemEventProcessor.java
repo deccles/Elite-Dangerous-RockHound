@@ -82,6 +82,14 @@ public class SystemEventProcessor {
      * Entry point: consume any event and update SystemState.
      */
     public void handleEvent(EliteLogEvent event) {
+        // Journal events, Status.json events (watcher thread) and the EDSM merge all mutate the same
+        // SystemState; serialize them so a jump can't interleave with a merge or a scan.
+        synchronized (state) {
+            handleEventLocked(event);
+        }
+    }
+
+    private void handleEventLocked(EliteLogEvent event) {
         applyScanAnimationGuard(event);
 
         if (event instanceof StatusEvent) {
@@ -354,16 +362,19 @@ public class SystemEventProcessor {
             if (edsmBodies == null) {
                 return;
             }
-            // Only merge if the commander is still in this system.
-            String current = state.getSystemName();
-            long currentAddr = state.getSystemAddress();
-            boolean sameName = systemName.equals(current);
-            boolean sameAddr = systemAddr != 0L && systemAddr == currentAddr;
-            if (!sameName && !sameAddr) {
-                return;
+            // Only merge if the commander is still in this system. Check and merge under the same
+            // lock as handleEvent so a jump can't land between the check and the merge.
+            synchronized (state) {
+                String current = state.getSystemName();
+                long currentAddr = state.getSystemAddress();
+                boolean sameName = systemName.equals(current);
+                boolean sameAddr = systemAddr != 0L && systemAddr == currentAddr;
+                if (!sameName && !sameAddr) {
+                    return;
+                }
+                systemCache.mergeBodiesFromEdsm(state, edsmBodies);
+                applySystemClassifiersToAllBodies();
             }
-            systemCache.mergeBodiesFromEdsm(state, edsmBodies);
-            applySystemClassifiersToAllBodies();
         } catch (Exception ex) {
             // best-effort only; never block system state updates
             ex.printStackTrace();

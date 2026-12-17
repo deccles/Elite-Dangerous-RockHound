@@ -670,8 +670,8 @@ public class NearbyTabPanel extends JPanel {
             cb.name = b.name;
             cb.starSystem = systemName;
             cb.starPos = starPos != null && starPos.length >= 3 ? starPos : new double[]{0, 0, 0};
-            long id = b.id;
-            cb.bodyId = (id >= Integer.MIN_VALUE && id <= Integer.MAX_VALUE) ? (int) id : -1;
+            Integer journalId = org.dce.ed.edsm.EdsmJournalBodyIdBridge.resolveJournalBodyId(b, systemName);
+            cb.bodyId = journalId != null ? journalId.intValue() : -1;
             cb.distanceLs = b.distanceToArrival != null ? b.distanceToArrival : 0;
             cb.landable = Boolean.TRUE.equals(b.isLandable);
             cb.atmosphere = b.atmosphereType;

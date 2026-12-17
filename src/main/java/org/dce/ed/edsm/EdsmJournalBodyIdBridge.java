@@ -24,11 +24,34 @@ public final class EdsmJournalBodyIdBridge {
     }
 
     /**
+     * The real journal {@code BodyID} for this EDSM row: EDSM's {@code bodyId} when present, else
+     * {@code 0} for the arrival star, else {@code null}. Never the EDSM primary key.
+     */
+    public static Integer journalBodyId(BodiesResponse.Body remote, String systemName) {
+        if (remote == null) {
+            return null;
+        }
+        if (remote.bodyId != null && remote.bodyId.intValue() >= 0) {
+            return remote.bodyId;
+        }
+        if (isArrivalStar(remote, systemName)) {
+            return 0;
+        }
+        return null;
+    }
+
+    /**
      * Journal {@code BodyID} to use when merging this EDSM row into {@link org.dce.ed.state.SystemState}.
+     * Prefers {@link #journalBodyId}; falls back to the EDSM id only for rows with no {@code bodyId}
+     * (standalone EDSM display, where keys just need to be unique).
      */
     public static Integer resolveJournalBodyId(BodiesResponse.Body remote, String systemName) {
         if (remote == null) {
             return null;
+        }
+        Integer journalId = journalBodyId(remote, systemName);
+        if (journalId != null) {
+            return journalId;
         }
         Integer edsmId = safeToInt(remote.id);
         if (edsmId == null) {
@@ -50,6 +73,11 @@ public final class EdsmJournalBodyIdBridge {
         }
         for (BodiesResponse.Body b : bodies) {
             if (!isArrivalStar(b, systemName)) {
+                continue;
+            }
+            // With a journal bodyId, EDSM "parents" already hold journal BodyIDs: remapping by the
+            // EDSM primary key would corrupt any parent id that happens to equal it.
+            if (b.bodyId != null) {
                 continue;
             }
             Integer edsmId = safeToInt(b.id);

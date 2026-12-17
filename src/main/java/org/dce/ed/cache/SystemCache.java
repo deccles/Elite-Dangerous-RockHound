@@ -691,20 +691,22 @@ public final class SystemCache implements SystemStore {
             state.setTotalBodies(edsm.bodies.size());
         }
 
-        // Build a lookup of star name by EDSM *bodyId* (NOT EDSM "id")
+        // Star names by journal BodyID: EDSM "parents" refer to journal BodyIDs (EDSM "bodyId"),
+        // never to EDSM's own "id" primary key.
         Map<Long, String> starNameByBodyId = new HashMap<>();
+        // Legacy only: rows without a journal bodyId (e.g. old cached responses) used the EDSM id as
+        // the key, with the arrival star mapped to 0. Rows with a bodyId need no parent remap.
         Map<Long, Integer> localBodyIdByEdsmId = new HashMap<>();
         for (BodiesResponse.Body b : edsm.bodies) {
             if (b == null) {
                 continue;
             }
-            if (b.type != null && b.type.equalsIgnoreCase("Star")) {
-                starNameByBodyId.put(b.id, b.name);
+            Integer journalId = EdsmJournalBodyIdBridge.journalBodyId(b, state.getSystemName());
+            if (b.type != null && b.type.equalsIgnoreCase("Star") && journalId != null) {
+                starNameByBodyId.put(journalId.longValue(), b.name);
             }
-            Integer localId = EdsmJournalBodyIdBridge.isArrivalStar(b, state.getSystemName())
-                    ? Integer.valueOf(0) : toBodyKey(b.id);
-            if (localId != null) {
-                localBodyIdByEdsmId.put(Long.valueOf(b.id), localId);
+            if (b.bodyId == null && EdsmJournalBodyIdBridge.isArrivalStar(b, state.getSystemName())) {
+                localBodyIdByEdsmId.put(Long.valueOf(b.id), Integer.valueOf(0));
             }
         }
 
@@ -726,12 +728,9 @@ public final class SystemCache implements SystemStore {
                 continue;
             }
 
-            Integer remoteBodyId;
-            if (EdsmJournalBodyIdBridge.isArrivalStar(remote, sysName)) {
-                remoteBodyId = 0;
-            } else {
-                remoteBodyId = toBodyKey(remote.id);
-            }
+            // Journal BodyID from EDSM "bodyId" (never EDSM's "id" primary key). Rows without one
+            // can only be matched by name, in the standalone branch below.
+            Integer remoteBodyId = EdsmJournalBodyIdBridge.journalBodyId(remote, sysName);
             if (remoteBodyId == null) {
                 // If we can't determine a BodyID, we can't "same-id" match.
                 if (!allowEdsmStandalone) {
@@ -1340,9 +1339,45 @@ public final class SystemCache implements SystemStore {
         }
     }
 
-    /** True while {@link org.dce.ed.logreader.RescanJournalsMain} replays journals (suppress live UI side effects). */
+    /*
+     * Replay modes are per thread: rescans run inside the live app, and a JVM-wide flag would make the
+     * live journal thread drop real FSD jumps and carrier updates while a rescan is in progress.
+     * The system properties still work as a process-wide override for standalone command-line runs.
+     */
+    private static final ThreadLocal<Boolean> BULK_SYSTEM_WRITE_ON_THREAD =
+            ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private static final ThreadLocal<Boolean> JOURNAL_REPLACE_SYSTEM_WRITE_ON_THREAD =
+            ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+    /**
+     * Turns the replay modes on or off for the calling thread only. Returns the previous
+     * {@code {bulk, replace}} values so callers can restore them in a {@code finally}.
+     */
+    public static boolean[] setReplayModesOnCurrentThread(boolean bulk, boolean journalReplace) {
+        boolean[] previous = {
+                BULK_SYSTEM_WRITE_ON_THREAD.get().booleanValue(),
+                JOURNAL_REPLACE_SYSTEM_WRITE_ON_THREAD.get().booleanValue()
+        };
+        BULK_SYSTEM_WRITE_ON_THREAD.set(Boolean.valueOf(bulk));
+        JOURNAL_REPLACE_SYSTEM_WRITE_ON_THREAD.set(Boolean.valueOf(journalReplace));
+        return previous;
+    }
+
+    /** Restores values returned by {@link #setReplayModesOnCurrentThread}. */
+    public static void restoreReplayModesOnCurrentThread(boolean[] previous) {
+        if (previous == null || previous.length < 2) {
+            BULK_SYSTEM_WRITE_ON_THREAD.remove();
+            JOURNAL_REPLACE_SYSTEM_WRITE_ON_THREAD.remove();
+            return;
+        }
+        BULK_SYSTEM_WRITE_ON_THREAD.set(Boolean.valueOf(previous[0]));
+        JOURNAL_REPLACE_SYSTEM_WRITE_ON_THREAD.set(Boolean.valueOf(previous[1]));
+    }
+
+    /** True while {@link org.dce.ed.logreader.RescanJournalsMain} replays journals on this thread (suppress live UI side effects). */
     public static boolean isBulkSystemWrite() {
-        return Boolean.parseBoolean(System.getProperty(CACHE_BULK_SYSTEM_WRITE_PROPERTY, "false"));
+        return BULK_SYSTEM_WRITE_ON_THREAD.get().booleanValue()
+                || Boolean.parseBoolean(System.getProperty(CACHE_BULK_SYSTEM_WRITE_PROPERTY, "false"));
     }
 
     /**
@@ -1394,21 +1429,8 @@ public final class SystemCache implements SystemStore {
 
     /** True while {@link org.dce.ed.logreader.RescanCurrentSystemFromJournal} replaces one cache row from journal replay. */
     public static boolean isJournalReplaceSystemWrite() {
-        return Boolean.parseBoolean(System.getProperty(CACHE_JOURNAL_REPLACE_SYSTEM_WRITE_PROPERTY, "false"));
-    }
-
-    private static Integer toBodyKey(Long id) {
-        if (id == null) {
-            return null;
-        }
-        long v = id.longValue();
-        if (v <= 0L) { // treat 0 / negatives as unusable
-            return null;
-        }
-        if (v < Integer.MIN_VALUE || v > Integer.MAX_VALUE) {
-            return null;
-        }
-        return (int) v;
+        return JOURNAL_REPLACE_SYSTEM_WRITE_ON_THREAD.get().booleanValue()
+                || Boolean.parseBoolean(System.getProperty(CACHE_JOURNAL_REPLACE_SYSTEM_WRITE_PROPERTY, "false"));
     }
 
     /**

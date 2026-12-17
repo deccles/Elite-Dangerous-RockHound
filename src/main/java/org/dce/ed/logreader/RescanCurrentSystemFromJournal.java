@@ -110,11 +110,9 @@ public final class RescanCurrentSystemFromJournal {
 
         SystemEventProcessor processor = new SystemEventProcessor(EliteDangerousOverlay.clientKey, state, null);
 
-        String prevBulk = System.getProperty(SystemCache.CACHE_BULK_SYSTEM_WRITE_PROPERTY);
-        String prevReplace = System.getProperty(SystemCache.CACHE_JOURNAL_REPLACE_SYSTEM_WRITE_PROPERTY);
+        // Thread-scoped: the live journal thread must keep processing real jumps during the rescan.
+        boolean[] prevModes = SystemCache.setReplayModesOnCurrentThread(true, true);
         try {
-            System.setProperty(SystemCache.CACHE_BULK_SYSTEM_WRITE_PROPERTY, "true");
-            System.setProperty(SystemCache.CACHE_JOURNAL_REPLACE_SYSTEM_WRITE_PROPERTY, "true");
             int index = 0;
             for (EliteLogEvent event : replayEvents) {
                 processor.handleEvent(event);
@@ -127,8 +125,7 @@ public final class RescanCurrentSystemFromJournal {
             }
             cache.storeSystem(state);
         } finally {
-            restoreProperty(SystemCache.CACHE_BULK_SYSTEM_WRITE_PROPERTY, prevBulk);
-            restoreProperty(SystemCache.CACHE_JOURNAL_REPLACE_SYSTEM_WRITE_PROPERTY, prevReplace);
+            SystemCache.restoreReplayModesOnCurrentThread(prevModes);
         }
 
         int bodies = state.getBodies() != null ? state.getBodies().size() : 0;
@@ -186,14 +183,6 @@ public final class RescanCurrentSystemFromJournal {
             return null;
         }
         return new TargetSystem(name, address);
-    }
-
-    private static void restoreProperty(String key, String previous) {
-        if (previous != null) {
-            System.setProperty(key, previous);
-        } else {
-            System.clearProperty(key);
-        }
     }
 
     private static void reportProgress(RescanJournalsMain.RescanProgressListener progress,

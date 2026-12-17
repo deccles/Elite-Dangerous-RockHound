@@ -288,7 +288,9 @@ public class RescanJournalsMain {
 			missionReplayTracker.setCurrentSystemSupplier(() -> missionReplaySystem[0]);
 		}
 
-		String prevBulkCacheWrite = System.getProperty(SystemCache.CACHE_BULK_SYSTEM_WRITE_PROPERTY);
+		// Thread-scoped (not a System property): this replay can run inside the live app, whose
+		// journal thread must not see bulk mode.
+		boolean[] prevReplayModes = null;
 		final int eventCount = events.size();
 		int[] lastReportedPercent = { -1 };
 		int systemsStored = 0;
@@ -299,7 +301,8 @@ public class RescanJournalsMain {
 			System.out.flush();
 		}
 		try {
-			System.setProperty(SystemCache.CACHE_BULK_SYSTEM_WRITE_PROPERTY, "true");
+			prevReplayModes = SystemCache.setReplayModesOnCurrentThread(
+					true, SystemCache.isJournalReplaceSystemWrite());
 			cache.beginBulkSqliteTransaction();
 			for (int eventIndex = 0; eventIndex < eventCount; eventIndex++) {
 			EliteLogEvent event = events.get(eventIndex);
@@ -442,10 +445,8 @@ public class RescanJournalsMain {
 		}
 		} finally {
 			cache.endBulkSqliteTransaction();
-			if (prevBulkCacheWrite != null) {
-				System.setProperty(SystemCache.CACHE_BULK_SYSTEM_WRITE_PROPERTY, prevBulkCacheWrite);
-			} else {
-				System.clearProperty(SystemCache.CACHE_BULK_SYSTEM_WRITE_PROPERTY);
+			if (prevReplayModes != null) {
+				SystemCache.restoreReplayModesOnCurrentThread(prevReplayModes);
 			}
 			// Replay may throw mid-loop; post-try code then never runs. Still merge carrier/exo into session_json.
 			try {

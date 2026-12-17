@@ -84,6 +84,7 @@ public final class LiveJournalMonitor {
 
     private Instant lastJournalIoErrorLog;
     private Instant lastListenerErrorLog;
+    private Instant lastParseErrorLog;
 
     private String clientKey;
 
@@ -92,8 +93,13 @@ public final class LiveJournalMonitor {
 
     private Instant lastProcessedJournalTimestamp;
     private Instant lastCursorPersistAt;
-    private LiveJournalMonitor(String clientKey) {
+    LiveJournalMonitor(String clientKey) {
         this.clientKey = clientKey;
+    }
+
+    /** Test hook: register a listener without starting the tail thread. */
+    void addListenerWithoutStarting(Consumer<EliteLogEvent> listener) {
+        listeners.add(listener);
     }
 
     public static LiveJournalMonitor getInstance(String clientKey) {
@@ -691,7 +697,8 @@ public final class LiveJournalMonitor {
         }
     }
 
-    private long readFromFile(Path file, long startPos) {
+    /** Reads complete lines from {@code startPos}, dispatches them, and returns the new offset. */
+    long readFromFile(Path file, long startPos) {
         return readFromFile(file, startPos, false);
     }
 
@@ -740,14 +747,17 @@ public final class LiveJournalMonitor {
                     } else {
                         newPos = afterLine;
                     }
-                } catch (JsonSyntaxException | IllegalStateException ex) {
+                } catch (RuntimeException ex) {
                     // Elite may still be writing the line: readLine() returns a torn fragment at EOF.
                     // Leave the pointer on this line so the next poll can reassemble it.
                     if (afterLine >= fileLength && !looksLikeCompleteJournalLine(line)) {
                         newPos = lineStart;
                         break;
                     }
-                    // Truly malformed — skip
+                    // Malformed or unexpected shape (missing timestamp, JSON null, bad number...):
+                    // skip it. Any exception escaping here would leave the caller's file pointer
+                    // at the start of the batch and re-dispatch the same events every poll.
+                    maybeLogParseError(file, line, ex);
                     newPos = afterLine;
                 }
             }
@@ -793,6 +803,17 @@ public final class LiveJournalMonitor {
 
         System.err.println("[EDO] LiveJournalMonitor: I/O while reading \""
                 + file.toAbsolutePath() + "\": " + msg);
+    }
+
+    private void maybeLogParseError(Path file, String line, RuntimeException ex) {
+        Instant now = Instant.now();
+        if (lastParseErrorLog != null && Duration.between(lastParseErrorLog, now).getSeconds() < 30) {
+            return;
+        }
+        lastParseErrorLog = now;
+        String snippet = line.length() > 200 ? line.substring(0, 200) + "..." : line;
+        System.err.println("[EDO] LiveJournalMonitor: skipped unparseable line in \""
+                + file.getFileName() + "\" (" + ex.getClass().getSimpleName() + "): " + snippet);
     }
 
     private void maybeLogListenerError(RuntimeException ex) {

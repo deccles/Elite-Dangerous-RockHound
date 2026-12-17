@@ -646,7 +646,8 @@ public class EdsmClient {
                 continue;
             }
             if ("Star".equalsIgnoreCase(b.type)) {
-                Integer id = safeToInt(b.id);
+                // Parents refer to journal BodyIDs; key by the same id this body is stored under.
+                Integer id = EdsmJournalBodyIdBridge.resolveJournalBodyId(b, sysName);
                 if (id != null && b.name != null && !b.name.isEmpty()) {
                     starNameById.put(id, b.name);
                 }
