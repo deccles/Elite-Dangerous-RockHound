@@ -903,8 +903,7 @@ public final class LocalCsvBackend implements ProspectorLogBackend {
         }
 
         private static String norm(String s) {
-            String t = s == null ? "" : s.trim();
-            return t.toLowerCase(Locale.ROOT);
+            return ProspectorRowMergeRules.normIdentityPart(s);
         }
 
         @Override

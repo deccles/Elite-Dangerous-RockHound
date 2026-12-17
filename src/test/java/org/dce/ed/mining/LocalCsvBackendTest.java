@@ -235,4 +235,21 @@ class LocalCsvBackendTest {
                     "no temp files left behind");
         }
     }
+
+    @Test
+    void upsertRows_blankAsteroidMatchesStoredDash_noDuplicate(@TempDir Path dir) throws Exception {
+        LocalCsvBackend backend = new LocalCsvBackend(dir);
+        Instant ts = Instant.parse("2026-02-16T14:30:00Z");
+        ProspectorLogRow first = new ProspectorLogRow(4, "", "Sol", ts, "Tritium", 10, 0, 1, 1, "Dash",
+                "", "", 0, null, null, "");
+        backend.upsertRowsResult(List.of(first));
+        // Stored as "-" on disk; the next upsert of the same logical row has a blank asteroid again.
+        ProspectorLogRow again = new ProspectorLogRow(4, "", "Sol", ts, "Tritium", 10, 0, 3, 3, "Dash",
+                "", "", 0, null, null, "");
+        backend.upsertRowsResult(List.of(again));
+
+        List<ProspectorLogRow> rows = backend.loadRows();
+        assertEquals(1, rows.size(), "blank and '-' asteroid must be the same upsert key");
+        assertEquals(3.0, rows.get(0).getAfterAmount(), 1e-9);
+    }
 }

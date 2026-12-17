@@ -114,4 +114,57 @@ class GoogleSheetsBackendSplitAndTimestampTest {
         assertEquals(1, rows.size());
         assertEquals("UkeBard > 2", rows.get(0).getFullBodyName());
     }
+
+    private static double serialFor(java.time.LocalDateTime t) {
+        long days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.of(1899, 12, 30), t.toLocalDate());
+        return days + t.toLocalTime().toSecondOfDay() / 86_400d;
+    }
+
+    @Test
+    void writeFormat_isIsoOrder_andParsesBack() {
+        java.time.LocalDateTime t = java.time.LocalDateTime.of(2026, 3, 4, 15, 19, 4);
+        String cell = t.format(GoogleSheetsBackend.SHEET_DATE_TIME_WRITE_FORMAT);
+        assertEquals("2026-03-04 15:19:04", cell);
+        assertEquals(t.atZone(java.time.ZoneId.systemDefault()).toInstant(), GoogleSheetsBackend.parseTimestampCell(cell));
+    }
+
+    @Test
+    void parseTimestampCell_serial_isLocalWallClock() {
+        java.time.LocalDateTime t = java.time.LocalDateTime.of(2026, 3, 14, 9, 30, 0);
+        assertEquals(t.atZone(java.time.ZoneId.systemDefault()).toInstant(),
+                GoogleSheetsBackend.parseTimestampCell(serialFor(t)));
+    }
+
+    @Test
+    void serialDateCellsToWritableText_convertsDateColumnsOnly() {
+        java.time.LocalDateTime t = java.time.LocalDateTime.of(2026, 3, 14, 9, 30, 15);
+        double serial = serialFor(t);
+        List<List<Object>> values = new java.util.ArrayList<>();
+        values.add(new java.util.ArrayList<>(List.of("header")));
+        List<Object> row = new java.util.ArrayList<>();
+        for (int i = 0; i < 17; i++) {
+            row.add("");
+        }
+        row.set(0, new java.math.BigDecimal("7"));       // run stays a number
+        row.set(2, new java.math.BigDecimal(serial));    // timestamp
+        row.set(4, new java.math.BigDecimal("33.333"));  // percent stays unrounded
+        row.set(15, serial);                             // run start
+        row.set(16, "=NOW()");                           // a formula is left alone
+        values.add(row);
+
+        GoogleSheetsBackend.serialDateCellsToWritableText(values);
+
+        assertEquals(new java.math.BigDecimal("7"), row.get(0));
+        assertEquals("2026-03-14 09:30:15", row.get(2));
+        assertEquals(new java.math.BigDecimal("33.333"), row.get(4));
+        assertEquals("2026-03-14 09:30:15", row.get(15));
+        assertEquals("=NOW()", row.get(16));
+    }
+
+    @Test
+    void normUpsertIdentityPart_treatsDashAsBlank() {
+        assertEquals("", GoogleSheetsBackend.normUpsertIdentityPart("-"));
+        assertEquals("", GoogleSheetsBackend.normUpsertIdentityPart("  "));
+        assertEquals("a", GoogleSheetsBackend.normUpsertIdentityPart(" A "));
+    }
 }

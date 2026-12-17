@@ -15,6 +15,15 @@ public final class ProspectorRowMergeRules {
     }
 
     /** Trim/blank/dash check matching the Sheets cell semantics ({@code -} is treated as blank). */
+    /**
+     * Normalizes one part of a row's upsert identity (run, asteroid, material, commander): trimmed, lower-case, with
+     * blank and the legacy {@code "-"} placeholder treated alike. Shared by the CSV and Sheets backends and Both-mode
+     * sync so they always agree on whether two rows are the same.
+     */
+    public static String normIdentityPart(String s) {
+        return isBlankCell(s) ? "" : s.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
     public static boolean isBlankCell(String s) {
         if (s == null) {
             return true;

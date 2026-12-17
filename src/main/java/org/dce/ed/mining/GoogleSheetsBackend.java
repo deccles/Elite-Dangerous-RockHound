@@ -4,13 +4,13 @@ import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -68,6 +68,20 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
      */
     private static final Pattern ELITE_AB_RING_SUFFIX = Pattern.compile("\\s+[AB]\\s+Ring$", Pattern.CASE_INSENSITIVE);
     private static final String VALUE_INPUT_OPTION_USER_ENTERED = "USER_ENTERED";
+    /**
+     * Date-times we write. ISO order is parsed as a date by USER_ENTERED in every spreadsheet locale; M/d/yyyy was
+     * read day-first (or stored as text) in day-first locales such as en-GB.
+     */
+    static final DateTimeFormatter SHEET_DATE_TIME_WRITE_FORMAT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT);
+    /**
+     * Reads that feed a rewrite of A:Q: formulas come back as formulas (not their results), numbers unrounded, and
+     * date cells as serial numbers so their meaning does not depend on the spreadsheet locale.
+     */
+    private static final String VALUE_RENDER_FOR_REWRITE = "FORMULA";
+    /** Reads for display / run resolution: raw values, dates as serial numbers (locale independent). */
+    private static final String VALUE_RENDER_FOR_LOAD = "UNFORMATTED_VALUE";
+    private static final String DATE_TIME_RENDER_SERIAL = "SERIAL_NUMBER";
     private static final DateTimeFormatter[] TIMESTAMP_PARSERS = {
         // Common US-style 24h date-times with and without seconds
         DateTimeFormatter.ofPattern("M/d/yyyy H:mm:ss", Locale.US),
@@ -585,12 +599,15 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
             for (String sheetTitle : cmdrTitles) {
                 ValueRange response = sheets.spreadsheets().values()
                         .get(spreadsheetId, rangeA1PForSheetTitle(sheetTitle))
+                        .setValueRenderOption(VALUE_RENDER_FOR_REWRITE)
+                        .setDateTimeRenderOption(DATE_TIME_RENDER_SERIAL)
                         .execute();
                 List<List<Object>> values = response.getValues();
                 if (values == null || values.size() <= 1) {
                     continue;
                 }
                 normalizeProspectorSheetValuesInPlace(values);
+                serialDateCellsToWritableText(values);
                 sheets.spreadsheets().values()
                         .update(spreadsheetId, rangeA1PForSheetTitle(sheetTitle), new ValueRange().setValues(values))
                         .setValueInputOption(VALUE_INPUT_OPTION_USER_ENTERED)
@@ -666,7 +683,7 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
             ensureSheetWithHeader(sheets, sheetTitle);
             List<List<Object>> values = new ArrayList<>();
             ZoneId zone = ZoneId.systemDefault();
-            DateTimeFormatter fmt = DateTimeFormatter.ofPattern("M/d/yyyy H:mm:ss", Locale.US);
+            DateTimeFormatter fmt = SHEET_DATE_TIME_WRITE_FORMAT;
             for (ProspectorLogRow r : rows) {
                 if (r != null) {
                     values.add(rowToSheetValues(r, zone, fmt));
@@ -716,6 +733,8 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
             ensureSheetWithHeader(sheets, sheetTitle);
             ValueRange response = sheets.spreadsheets().values()
                 .get(spreadsheetId, rangeA1PForSheetTitle(sheetTitle))
+                .setValueRenderOption(VALUE_RENDER_FOR_REWRITE)
+                .setDateTimeRenderOption(DATE_TIME_RENDER_SERIAL)
                 .execute();
             List<List<Object>> values = response.getValues();
             if (values == null || values.isEmpty()) {
@@ -729,7 +748,7 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
             normalizeProspectorSheetValuesInPlace(values);
 
             ZoneId zone = ZoneId.systemDefault();
-            DateTimeFormatter fmt = DateTimeFormatter.ofPattern("M/d/yyyy H:mm:ss", Locale.US);
+            DateTimeFormatter fmt = SHEET_DATE_TIME_WRITE_FORMAT;
 
             for (ProspectorLogRow r : rows) {
                 if (r == null) {
@@ -834,6 +853,7 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
                 }
             }
             sortProspectorDataRowsInPlace(values);
+            serialDateCellsToWritableText(values);
 
             ValueRange bodyRange = new ValueRange().setValues(values);
             sheets.spreadsheets().values()
@@ -903,6 +923,8 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
                 }
                 ValueRange vr = sheets.spreadsheets().values()
                         .get(spreadsheetId, rangeA1PForSheetTitle(fallbackTitle))
+                        .setValueRenderOption(VALUE_RENDER_FOR_LOAD)
+                        .setDateTimeRenderOption(DATE_TIME_RENDER_SERIAL)
                         .execute();
                 List<List<Object>> values = vr != null ? vr.getValues() : null;
                 if (values == null || values.size() <= 1) {
@@ -974,6 +996,8 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
             try {
                 response = sheets.spreadsheets().values()
                     .get(spreadsheetId, rangeA1PForSheetTitle(sheetTitle))
+                    .setValueRenderOption(VALUE_RENDER_FOR_LOAD)
+                    .setDateTimeRenderOption(DATE_TIME_RENDER_SERIAL)
                     .execute();
             } catch (Exception ex) {
                 String m = ex.getMessage() != null ? ex.getMessage() : "";
@@ -1213,6 +1237,8 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
     private int[] renumberOneSheet(Sheets sheets, String sheetTitle) throws IOException {
         ValueRange response = sheets.spreadsheets().values()
             .get(spreadsheetId, rangeA1PForSheetTitle(sheetTitle))
+            .setValueRenderOption(VALUE_RENDER_FOR_REWRITE)
+            .setDateTimeRenderOption(DATE_TIME_RENDER_SERIAL)
             .execute();
         List<List<Object>> values = response.getValues();
         if (values == null || values.size() <= 1) {
@@ -1237,8 +1263,7 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
             } else {
                 commander = "";
             }
-            String tsStr = row.size() > Col.TIMESTAMP ? str(row.get(Col.TIMESTAMP)) : "";
-            Instant ts = parseTimestamp(tsStr);
+            Instant ts = row.size() > Col.TIMESTAMP ? parseTimestampCell(row.get(Col.TIMESTAMP)) : null;
             dataRows.add(new DataRow(i, run, commander, ts, row));
         }
 
@@ -1293,6 +1318,7 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
         List<List<Object>> updated = new ArrayList<>();
         updated.add(header);
         updated.addAll(newDataRows);
+        serialDateCellsToWritableText(updated);
 
         ValueRange body = new ValueRange().setValues(updated);
         sheets.spreadsheets().values()
@@ -1322,7 +1348,7 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
      * on whether two rows are the same logical key.
      */
     static String normUpsertIdentityPart(String s) {
-        return normSheetCell(s).toLowerCase(Locale.ROOT);
+        return ProspectorRowMergeRules.normIdentityPart(s);
     }
 
     /**
@@ -1507,6 +1533,8 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
             }
             ValueRange response = sheets.spreadsheets().values()
                 .get(spreadsheetId, rangeA1PForSheetTitle(sheetTitle))
+                .setValueRenderOption(VALUE_RENDER_FOR_REWRITE)
+                .setDateTimeRenderOption(DATE_TIME_RENDER_SERIAL)
                 .execute();
             List<List<Object>> values = response.getValues();
             if (values == null || values.size() < 2) {
@@ -1514,7 +1542,7 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
             }
             normalizeProspectorSheetValuesInPlace(values);
             ZoneId zone = ZoneId.systemDefault();
-            DateTimeFormatter fmt = DateTimeFormatter.ofPattern("M/d/yyyy H:mm:ss", Locale.US);
+            DateTimeFormatter fmt = SHEET_DATE_TIME_WRITE_FORMAT;
             String endStr = endTime.atZone(zone).format(fmt);
             String cmdr = commander != null ? commander : "";
             int rowIndex = ProspectorMiningLogPolicy.findDataRowIndexForCanonicalRunEnd(values, run, cmdr);
@@ -1522,6 +1550,7 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
                 List<Object> row = values.get(rowIndex);
                 ensureRowSize(row, 17);
                 row.set(sheetRunEndColumnIndex(row), endStr);
+                serialDateCellsToWritableText(values);
                 ValueRange bodyRange = new ValueRange().setValues(values);
                 sheets.spreadsheets().values()
                         .update(spreadsheetId, rangeA1PForSheetTitle(sheetTitle), bodyRange)
@@ -1576,8 +1605,7 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
             } else {
                 commander = "";
             }
-            String tsStr = row.size() > Col.TIMESTAMP ? str(row.get(Col.TIMESTAMP)) : "";
-            Instant ts = parseTimestamp(tsStr);
+            Instant ts = row.size() > Col.TIMESTAMP ? parseTimestampCell(row.get(Col.TIMESTAMP)) : null;
             dataRows.add(new DataRow(i, run, commander, ts, row));
         }
         if (dataRows.isEmpty()) {
@@ -1829,8 +1857,43 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
         long wholeDays = (long) Math.floor(serial);
         double frac = serial - wholeDays;
         LocalDate base = LocalDate.of(1899, 12, 30);
-        long nanos = (long) Math.round(frac * 86_400_000_000_000L);
-        return base.plusDays(wholeDays).atStartOfDay(ZoneOffset.UTC).plusNanos(nanos).toInstant();
+        // Round to the millisecond: the double cannot carry nanoseconds, and Sheets stores no finer than that.
+        long millis = Math.round(frac * 86_400_000d);
+        // Serial dates are wall-clock time; we write local wall-clock time, so read it back in the same zone.
+        return base.plusDays(wholeDays).atStartOfDay().plusNanos(millis * 1_000_000L)
+                .atZone(ZoneId.systemDefault()).toInstant();
+    }
+
+    private static LocalDateTime sheetsSerialDateToLocalDateTime(double serial) {
+        long wholeDays = (long) Math.floor(serial);
+        double frac = serial - wholeDays;
+        long seconds = Math.round(frac * 86_400d);
+        return LocalDate.of(1899, 12, 30).plusDays(wholeDays).atStartOfDay().plusSeconds(seconds);
+    }
+
+    /**
+     * Rows read with {@link #DATE_TIME_RENDER_SERIAL} hold date cells as numbers. Writing a bare number back would
+     * show as a number wherever the sort moved it onto a cell without date formatting, so the Timestamp / Start /
+     * End columns are written back as ISO text, which USER_ENTERED turns into a date in any locale.
+     */
+    static void serialDateCellsToWritableText(List<List<Object>> values) {
+        if (values == null) {
+            return;
+        }
+        for (int i = 1; i < values.size(); i++) {
+            List<Object> row = values.get(i);
+            if (row == null) {
+                continue;
+            }
+            for (int c : new int[] {Col.TIMESTAMP, Col.START, Col.END}) {
+                if (c < row.size() && row.get(c) instanceof Number n) {
+                    double d = n.doubleValue();
+                    if (d > 20_000 && d < 80_000) {
+                        row.set(c, sheetsSerialDateToLocalDateTime(d).format(SHEET_DATE_TIME_WRITE_FORMAT));
+                    }
+                }
+            }
+        }
     }
 
     /**
