@@ -43,6 +43,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -215,6 +218,34 @@ public class MiningTabPanel extends JPanel {
 	private String runResolutionCacheCmdr = "";
 	private long runResolutionCacheExpiresAtMs;
 	private List<ProspectorLogRow> runResolutionCache = List.of();
+	/**
+	 * Rows (and run-end markers) handed to {@link #MINING_LOG_WRITER} but not yet confirmed written. Merged into
+	 * {@link #loadRowsForRunResolution()} so run numbers and asteroid letters see our own writes before they land.
+	 * EDT only.
+	 */
+	private final List<ProspectorLogRow> inFlightRunResolutionRows = new ArrayList<>();
+
+	/**
+	 * All mining log writes (cargo/prospector upserts, run end on dock, Both-mode sync) run here, one at a time and
+	 * in submission order, so network I/O never blocks the EDT or the journal thread and backend read-modify-write
+	 * cycles never overlap. Results are applied back on the EDT.
+	 */
+	private static final ExecutorService MINING_LOG_WRITER = Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "EDO-MiningLogWriter");
+		t.setDaemon(true);
+		return t;
+	});
+	static {
+		// Let queued writes (e.g. the run end written on dock) finish when the app exits.
+		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+			MINING_LOG_WRITER.shutdown();
+			try {
+				MINING_LOG_WRITER.awaitTermination(15, TimeUnit.SECONDS);
+			} catch (InterruptedException ignored) {
+				Thread.currentThread().interrupt();
+			}
+		}, "EDO-MiningLogWriter-Drain"));
+	}
 	/** Coalesce rapid Sheet writes into one UI refresh (Google backend only). */
 	private static final int SPREADSHEET_REFRESH_AFTER_WRITE_DEBOUNCE_MS = 1_500;
 	private final Timer spreadsheetRefreshAfterWriteDebounceTimer;
@@ -2094,18 +2125,12 @@ return EdoUi.User.MAIN_TEXT;
 		}
 
 		if (!rows.isEmpty()) {
-			ProspectorLogBackend backend = prospectorBackendSupplier.get();
-			ProspectorWriteResult wr = backend.upsertRowsResult(rows);
-			boolean ok = wr != null && wr.isOk();
-			reportProspectorWriteStatus(backend, wr);
-			if (ok) {
-				invalidateRunResolutionCache();
-				scheduleSpreadsheetRefreshAfterMiningWrite();
-				wroteRowsThisRun = true;
-				haveActiveAsteroid = true;
-				loggedCargoSinceLastProspector = true;
-				dudCounter = 0;
-			}
+			// Journal-driven state advances as soon as the rows are queued; the write itself runs off the EDT.
+			submitMiningWrite(rows, b -> b.upsertRowsResult(rows));
+			wroteRowsThisRun = true;
+			haveActiveAsteroid = true;
+			loggedCargoSinceLastProspector = true;
+			dudCounter = 0;
 		}
 
 			lastCargoTonsForLogging = new HashMap<>(current);
@@ -2267,14 +2292,12 @@ return EdoUi.User.MAIN_TEXT;
 		if (wroteRowsThisRun && activeRun > 0) {
 			String commander = OverlayPreferences.getMiningLogCommanderName();
 			if (commander != null && !commander.isBlank()) {
-				ProspectorLogBackend backend = prospectorBackendSupplier.get();
-				ProspectorWriteResult wr = backend.updateRunEndTimeResult(commander, activeRun, Instant.now());
-				boolean ok = wr != null && wr.isOk();
-				reportProspectorWriteStatus(backend, wr);
-				if (ok) {
-					invalidateRunResolutionCache();
-					scheduleSpreadsheetRefreshAfterMiningWrite();
-				}
+				int endedRun = activeRun;
+				Instant endTime = Instant.now();
+				// Marker row so run resolution treats this run as closed before the write lands.
+				ProspectorLogRow endMarker = new ProspectorLogRow(endedRun, "", "", null, "", 0, 0, 0, 0,
+						commander, "", "", 0, null, endTime, "");
+				submitMiningWrite(List.of(endMarker), b -> b.updateRunEndTimeResult(commander, endedRun, endTime));
 			}
 		}
 		// If we've never seen a prospector event in this trip, there is nothing to flush; avoid
@@ -2348,7 +2371,7 @@ return EdoUi.User.MAIN_TEXT;
 	/**
 	 * Rows used for run allocation and asteroid resume: commander-scoped tab for Google Sheets, full log for CSV.
 	 */
-	private List<ProspectorLogRow> loadRowsForRunResolution() {
+	List<ProspectorLogRow> loadRowsForRunResolution() {
 		try {
 			ProspectorLogBackend backend = prospectorBackendSupplier.get();
 			// Commander-scoped reads on every backend (CSV per-commander file, Sheets tab, composite primary).
@@ -2358,18 +2381,26 @@ return EdoUi.User.MAIN_TEXT;
 				cmd = "-";
 			}
 			long now = System.currentTimeMillis();
-			if (now < runResolutionCacheExpiresAtMs && cmd.equals(runResolutionCacheCmdr)) {
-				return runResolutionCache;
+			if (!(now < runResolutionCacheExpiresAtMs && cmd.equals(runResolutionCacheCmdr))) {
+				ProspectorLoadResult lr = backend.loadRowsWithStatusForCommander(cmd);
+				List<ProspectorLogRow> rows = lr != null ? lr.getRows() : null;
+				runResolutionCache = rows != null ? rows : List.of();
+				runResolutionCacheCmdr = cmd;
+				runResolutionCacheExpiresAtMs = now + RUN_RESOLUTION_CACHE_MS;
 			}
-			ProspectorLoadResult lr = backend.loadRowsWithStatusForCommander(cmd);
-			List<ProspectorLogRow> rows = lr != null ? lr.getRows() : null;
-			runResolutionCache = rows != null ? rows : List.of();
-			runResolutionCacheCmdr = cmd;
-			runResolutionCacheExpiresAtMs = now + RUN_RESOLUTION_CACHE_MS;
-			return runResolutionCache;
+			return withInFlightRows(runResolutionCache);
 		} catch (Exception e) {
-			return List.of();
+			return withInFlightRows(List.of());
 		}
+	}
+
+	private List<ProspectorLogRow> withInFlightRows(List<ProspectorLogRow> rows) {
+		if (inFlightRunResolutionRows.isEmpty()) {
+			return rows;
+		}
+		List<ProspectorLogRow> out = new ArrayList<>(rows);
+		out.addAll(inFlightRunResolutionRows);
+		return out;
 	}
 
 	/** Format asteroid index as A, B, ..., Z, AA, AB, ... (package-private for tests). */
@@ -2698,17 +2729,62 @@ return EdoUi.User.MAIN_TEXT;
 			asteroidIdCounter++;
 			dudCounter = 0;
 		}
+		submitMiningWrite(rows, b -> b.upsertRowsResult(rows));
+		wroteRowsThisRun = true;
+		return true;
+	}
+
+	/**
+	 * Queue a backend write on {@link #MINING_LOG_WRITER}. {@code resolutionRows} are what the write adds to the
+	 * log as far as run resolution cares; they count as present until the write finishes, and stay in the
+	 * resolution cache if it succeeds. Call on the EDT.
+	 */
+	void submitMiningWrite(List<ProspectorLogRow> resolutionRows,
+			Function<ProspectorLogBackend, ProspectorWriteResult> op) {
 		ProspectorLogBackend backend = prospectorBackendSupplier.get();
-		ProspectorWriteResult wr = backend.upsertRowsResult(rows);
-		boolean ok = wr != null && wr.isOk();
-		reportProspectorWriteStatus(backend, wr);
-		if (ok) {
-			invalidateRunResolutionCache();
-			scheduleSpreadsheetRefreshAfterMiningWrite();
-			wroteRowsThisRun = true;
-			return true;
+		List<ProspectorLogRow> pending = List.copyOf(resolutionRows);
+		inFlightRunResolutionRows.addAll(pending);
+		MINING_LOG_WRITER.execute(() -> {
+			ProspectorWriteResult wr;
+			try {
+				wr = op.apply(backend);
+			} catch (Exception e) {
+				wr = ProspectorWriteResult.failure(
+						e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName(), e);
+			}
+			ProspectorWriteResult result = wr;
+			SwingUtilities.invokeLater(() -> onMiningWriteFinished(backend, pending, result));
+		});
+	}
+
+	private void onMiningWriteFinished(ProspectorLogBackend backend, List<ProspectorLogRow> pending,
+			ProspectorWriteResult wr) {
+		for (ProspectorLogRow r : pending) {
+			for (int i = 0; i < inFlightRunResolutionRows.size(); i++) {
+				if (inFlightRunResolutionRows.get(i) == r) {
+					inFlightRunResolutionRows.remove(i);
+					break;
+				}
+			}
 		}
-		return false;
+		reportProspectorWriteStatus(backend, wr);
+		if (wr != null && wr.isOk()) {
+			// Keep the cached read valid: it plus our own rows is what the backend now holds.
+			if (!runResolutionCacheCmdr.isEmpty()) {
+				List<ProspectorLogRow> combined = new ArrayList<>(runResolutionCache);
+				combined.addAll(pending);
+				runResolutionCache = combined;
+			}
+			scheduleSpreadsheetRefreshAfterMiningWrite();
+		} else {
+			invalidateRunResolutionCache();
+		}
+	}
+
+	/** Tests: block until every mining write queued so far has run and its EDT completion has been applied. */
+	void awaitMiningWritesForTests() throws Exception {
+		MINING_LOG_WRITER.submit(() -> { }).get(30, TimeUnit.SECONDS);
+		SwingUtilities.invokeAndWait(() -> { });
 	}
 
 	private void updateProspectorLogSourceLabelText() {
@@ -2831,35 +2907,39 @@ return EdoUi.User.MAIN_TEXT;
 			return;
 		}
 		setProspectorSourceStatusInfo("Syncing CMDR " + commander + "\u2026");
-		new javax.swing.SwingWorker<ProspectorWriteResult, Void>() {
-			@Override
-			protected ProspectorWriteResult doInBackground() {
-				return ProspectorBothModeSync.syncCommander(sheets, csv, commander);
+		// On the mining writer so the full two-way rewrite never overlaps a live upsert.
+		MINING_LOG_WRITER.execute(() -> {
+			ProspectorWriteResult result;
+			Exception failure = null;
+			try {
+				result = ProspectorBothModeSync.syncCommander(sheets, csv, commander);
+			} catch (Exception ex) {
+				result = null;
+				failure = ex;
 			}
-
-			@Override
-			protected void done() {
-				try {
-					ProspectorWriteResult r = get();
-					if (r == null) {
-						setProspectorSourceStatusError("Sync returned no result.");
-					} else if (!r.isOk()) {
-						setProspectorSourceStatusError("Sync failed: " + r.getMessage());
-					} else if (r.hasMirrorWarning()) {
-						setProspectorSourceStatusWarning("Sync partial: " + r.getMirrorWarning());
-						OverlayPreferences.setMiningLogBothSyncedOnce(key, true);
-					} else {
-						setProspectorSourceStatusOk("Sync complete.");
-						OverlayPreferences.setMiningLogBothSyncedOnce(key, true);
-						invalidateRunResolutionCache();
-						refreshSpreadsheetFromBackend();
-					}
-				} catch (Exception ex) {
+			ProspectorWriteResult r = result;
+			Exception ex = failure;
+			SwingUtilities.invokeLater(() -> {
+				if (ex != null) {
 					String mm = ex.getMessage();
 					setProspectorSourceStatusError("Sync failed: " + (mm != null ? mm : ex.getClass().getSimpleName()));
+					return;
 				}
-			}
-		}.execute();
+				if (r == null) {
+					setProspectorSourceStatusError("Sync returned no result.");
+				} else if (!r.isOk()) {
+					setProspectorSourceStatusError("Sync failed: " + r.getMessage());
+				} else if (r.hasMirrorWarning()) {
+					setProspectorSourceStatusWarning("Sync partial: " + r.getMirrorWarning());
+					OverlayPreferences.setMiningLogBothSyncedOnce(key, true);
+				} else {
+					setProspectorSourceStatusOk("Sync complete.");
+					OverlayPreferences.setMiningLogBothSyncedOnce(key, true);
+					invalidateRunResolutionCache();
+					refreshSpreadsheetFromBackend();
+				}
+			});
+		});
 	}
 
 	private void setProspectorSourceStatusInfo(String msg) {
