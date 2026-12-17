@@ -24,8 +24,12 @@ import org.dce.ed.logreader.event.ScanOrganicEvent;
  */
 public final class ScanAnimationGuard {
 
-    /** Embark this soon after {@code Analyse} counts as boarding before the animation finished. */
-    public static final Duration QUICK_BOARD = Duration.ofSeconds(3);
+    /**
+     * Embark this soon after {@code Analyse} counts as boarding before the animation finished.
+     * Journal times are whole seconds: 4s (2026-12-17 Tubus Compagibus) still replayed the animation on the
+     * next disembark; 5s boards that night were fine.
+     */
+    public static final Duration QUICK_BOARD = Duration.ofSeconds(5);
 
     /**
      * The genus-completing scan the commander boarded too quickly after: {@code Analyse}, or the third

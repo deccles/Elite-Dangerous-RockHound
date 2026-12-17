@@ -14,7 +14,7 @@ import org.dce.ed.logreader.EliteLogEvent;
 public final class ScanAnimationWarner {
 
     public static final String QUICK_BOARD_SPEECH =
-            "Did you forget to let the scan animation finish again, Commander?";
+            "Did you forget to let the scan animation finish again Commander?";
 
     private static final ScanAnimationWarner INSTANCE = new ScanAnimationWarner();
 

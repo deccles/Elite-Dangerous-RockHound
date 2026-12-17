@@ -76,6 +76,19 @@ class ScanAnimationGuardTest {
         assertFalse(guard.onEvent(embark("2026-12-17T02:41:28Z", 37)).isPresent());
     }
 
+    /** 2026-12-17 BC 1 e: boarded 4s after Analyse; the animation replayed on the next disembark. */
+    @Test
+    void embarkFourSecondsAfterAnalyse_isQuickBoard() {
+        ScanAnimationGuard guard = new ScanAnimationGuard();
+        guard.onEvent(scan("2026-12-17T04:36:36Z", "Sample", "Tubus", "Tubus Compagibus", 38));
+        guard.onEvent(scan("2026-12-17T04:36:41Z", "Analyse", "Tubus", "Tubus Compagibus", 38));
+
+        Optional<ScanAnimationGuard.QuickBoard> hit = guard.onEvent(embark("2026-12-17T04:36:45Z", 38));
+
+        assertTrue(hit.isPresent());
+        assertFalse(hit.get().analyseMissing());
+    }
+
     @Test
     void embarkFiveSecondsAfterAnalyse_isFine() {
         ScanAnimationGuard guard = new ScanAnimationGuard();
