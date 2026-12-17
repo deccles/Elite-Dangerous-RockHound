@@ -842,11 +842,15 @@ PollJoyDrive() {
 
         global driveUpButton, driveDownButton, joyPrev
         global guiDriveUpSent, guiDriveDownSent
-        global bChordState, bPrev, xinputButtonsPrev
+        global bChordState, bPrev, xinputButtonsPrev, fssChordState
 
         upNow := driveKeyPhysDown(driveUpButton)
         dnNow := driveKeyPhysDown(driveDownButton)
         padButtons := ReadXInputButtons()
+        ; Select+Y is the Flydigi profile switch: Select held while Y (J) is down
+        ; marks the press consumed so releasing Y does not engage FSD.
+        if (XInputButtonDown(padButtons, XINPUT_GAMEPAD_BACK))
+            fssChordState.Handle("PROFILE_SWITCH")
         bNow := XInputButtonDown(padButtons, XINPUT_GAMEPAD_B)
         nativeFaceModifierNow := XInputButtonDown(padButtons, XINPUT_GAMEPAD_A)
             || XInputButtonDown(padButtons, XINPUT_GAMEPAD_X)
