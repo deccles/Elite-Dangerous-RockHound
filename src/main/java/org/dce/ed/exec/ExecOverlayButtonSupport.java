@@ -22,6 +22,7 @@ import java.util.function.Consumer;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.SwingConstants;
 
 import org.dce.ed.OverlayFrame;
 import org.dce.ed.OverlayPreferences;
@@ -90,11 +91,12 @@ public final class ExecOverlayButtonSupport {
     }
 
     private static final String PICKER_KEY = "edo.execPicker";
+    private static final String OPENS_LIST_KEY = "edo.execOpensList";
 
     /**
-     * Gives {@code button} an arrow with a list to pick from, when its script takes {@code $PICK_BODY} or
-     * {@code $PICK_SHIP}. A script that needs a ship can do nothing without one, so there the button itself opens
-     * the list too.
+     * Gives {@code button} a list to pick from, when its script takes {@code $PICK_BODY} or {@code $PICK_SHIP}. The
+     * script can run without a body, so that list has an arrow of its own beside the button; it can do nothing
+     * without a ship, so there the button itself opens the list and shows the arrow after its name.
      */
     public static void addPicker(JButton button, ExecBinding binding, ExecTriggerService triggerService,
             BooleanSupplier passThroughEnabledSupplier) {
@@ -107,22 +109,23 @@ public final class ExecOverlayButtonSupport {
             return;
         }
         String bindingId = binding.getId();
-        JButton arrow = new JButton();
-        ActionListener openList = e -> ExecPicker.toggle(ship ? button : arrow,
+        JButton arrow = ship ? button : new JButton();
+        ActionListener openList = e -> ExecPicker.toggle(arrow,
                 () -> ship ? shipChoices(triggerService) : bodyChoices(triggerService), picked -> {
                     triggerService.setStatusListener(ExecOverlayButtonSupport::publishExecStatus);
                     triggerService.runBindingNowById(bindingId, picked);
                 }, passThroughEnabledSupplier);
-        arrow.setToolTipText(ship ? "Choose a ship" : "Choose a planet or moon");
-        arrow.addActionListener(openList);
         if (ship) {
             for (ActionListener run : button.getActionListeners()) {
                 button.removeActionListener(run);
             }
-            button.addActionListener(openList);
+            button.putClientProperty(OPENS_LIST_KEY, true);
+        } else {
+            arrow.setToolTipText("Choose a planet or moon");
+            HoverClickPoller.register(arrow, BUTTON_HOVER_DELAY_MS, arrow::doClick, passThroughEnabledSupplier);
+            button.putClientProperty(PICKER_KEY, arrow);
         }
-        HoverClickPoller.register(arrow, BUTTON_HOVER_DELAY_MS, arrow::doClick, passThroughEnabledSupplier);
-        button.putClientProperty(PICKER_KEY, arrow);
+        arrow.addActionListener(openList);
         stylePicker(button, OverlayPreferences.getUiFont());
     }
 
@@ -154,8 +157,16 @@ public final class ExecOverlayButtonSupport {
         return button != null && button.getClientProperty(PICKER_KEY) instanceof JButton arrow ? arrow : null;
     }
 
-    /** Styles the arrow like its button; call after styling the button. */
+    /** Styles the arrow like its button, or puts it after the name of one that only opens a list; call after styling the button. */
     public static void stylePicker(JButton button, Font uiFont) {
+        if (button != null && button.getClientProperty(OPENS_LIST_KEY) != null) {
+            ExecPicker.Arrow after = new ExecPicker.Arrow(true, button.getFont());
+            button.setIcon(after);
+            button.setDisabledIcon(after);
+            button.setHorizontalTextPosition(SwingConstants.LEFT);
+            button.setIconTextGap(after.getIconWidth());
+            return;
+        }
         JButton arrow = pickerOf(button);
         if (arrow == null || uiFont == null) {
             return;

@@ -101,6 +101,8 @@ class ExecOverlayButtonSupportTest {
         button.addActionListener(e -> { throw new AssertionError("ran without a ship"); });
         ExecBinding binding = withArgs("--play switch-ship $PICK_SHIP");
         ExecOverlayButtonSupport.addPicker(button, binding, service, () -> false);
+        assertNull(ExecOverlayButtonSupport.pickerOf(button)); // the arrow is in the button, not a second one
+        assertTrue(button.getIcon() instanceof ExecPicker.Arrow);
         ExecOverlayButtonSupport.refreshRequiredPlaceholderAvailability(List.of(button), List.of(binding), service);
         assertFalse(button.isEnabled());
         assertEquals("No other ship is stored here", button.getToolTipText());
@@ -112,6 +114,17 @@ class ExecOverlayButtonSupportTest {
         ExecOverlayButtonSupport.refreshRequiredPlaceholderAvailability(List.of(button), List.of(binding), service);
         assertTrue(button.isEnabled());
         button.doClick(); // opens the list (not on screen in a test) instead of running the script
+    }
+
+    @Test
+    void aListIsCentredUnderItsButton_orStartsAtIt_andStaysOnTheScreen() {
+        java.awt.Rectangle screen = new java.awt.Rectangle(0, 0, 3440, 1440);
+        java.awt.Rectangle wide = new java.awt.Rectangle(2750, 250, 680, 40);
+        java.awt.Dimension list = new java.awt.Dimension(270, 245);
+        assertEquals(new java.awt.Point(2955, 290), ExecPicker.place(wide, list, screen, true));
+        assertEquals(new java.awt.Point(2750, 290), ExecPicker.place(wide, list, screen, false));
+        java.awt.Rectangle corner = new java.awt.Rectangle(3400, 1400, 40, 30);
+        assertEquals(new java.awt.Point(3170, 1155), ExecPicker.place(corner, list, screen, true));
     }
 
     @Test

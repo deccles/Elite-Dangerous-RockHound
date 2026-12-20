@@ -95,15 +95,19 @@ final class ExecPicker {
         window.setContentPane(content(choices));
         window.pack();
         Rectangle screen = anchor.getGraphicsConfiguration().getBounds();
-        window.setLocation(place(new Rectangle(anchor.getLocationOnScreen(), anchor.getSize()), largest(), screen));
+        // A list that opens another beside it starts at the button, so that the first one never moves.
+        boolean centred = shown.stream().allMatch(i -> i.more().isEmpty());
+        window.setLocation(place(new Rectangle(anchor.getLocationOnScreen(), anchor.getSize()), largest(), screen,
+                centred));
         window.setVisible(true);
         leaveTimer = new Timer(POLL_MS, e -> closeWhenLeft());
         leaveTimer.start();
     }
 
     /** Below the button, or above where there is no room; {@code size} allows for the inner rows, so it never moves. */
-    static Point place(Rectangle anchor, Dimension size, Rectangle screen) {
-        int x = Math.max(screen.x, Math.min(anchor.x, screen.x + screen.width - size.width));
+    static Point place(Rectangle anchor, Dimension size, Rectangle screen, boolean centred) {
+        int wanted = centred ? anchor.x + (anchor.width - size.width) / 2 : anchor.x;
+        int x = Math.max(screen.x, Math.min(wanted, screen.x + screen.width - size.width));
         int y = anchor.y + anchor.height;
         if (y + size.height > screen.y + screen.height) {
             y = anchor.y - size.height >= screen.y ? anchor.y - size.height
