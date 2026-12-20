@@ -127,6 +127,7 @@ public final class ExecPlaceholderResolver {
             case STAR_POS -> systemField(ctx.systemState(), s -> formatStarPos(s.getStarPos()));
             case TARGET_BODY_NAME -> blankOrNull(ctx.targetBodyName());
             case NEAR_BODY_NAME -> blankOrNull(ctx.nearBodyName());
+            case PICK_BODY, PICK_SHIP -> launch != null ? blankOrNull(launch.getPicked()) : null;
             case BODY_NAME -> blankOrNull(ctx.commanderSnapshot().getBodyName());
             case FSS_PROGRESS -> systemField(ctx.systemState(), s -> {
                 Double p = s.getFssProgress();

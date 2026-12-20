@@ -36,6 +36,7 @@ import org.dce.ed.tts.TtsSprintf;
 import org.dce.ed.tts.VoicePackManager;
 import org.dce.ed.ui.ConsoleMonitor;
 import org.dce.ed.ui.StartupSplashOverlay;
+import org.dce.ed.util.OverlayAppRestart;
 import org.dce.ed.util.AppIconUtil;
 import org.dce.ed.util.EliteWindowFocus;
 import org.dce.ed.util.WindowsNativeTopmost;
@@ -140,8 +141,12 @@ public class EliteDangerousOverlay implements NativeKeyListener, NativeMouseWhee
     public static void main(String[] args) throws IOException {
 
         Path instanceDirectory = Path.of(System.getProperty("user.home", "."), ".edo");
-        var coordinator = SingleInstanceCoordinator.tryStart(instanceDirectory, INSTANCE_ACTIVATION::request);
+        var coordinator = SingleInstanceCoordinator.takeOver(instanceDirectory,
+                EliteDangerousOverlay::onInstanceRequest, SingleInstanceCoordinator.TAKE_OVER_WAIT_MILLIS);
         if (coordinator.isEmpty()) {
+            // An older version does not exit when asked: show that one instead.
+            System.err.println("[RockHound] The RockHound that is already running did not exit.");
+            SingleInstanceCoordinator.activateRunning(instanceDirectory);
             return;
         }
         singleInstanceCoordinator = coordinator.get();
@@ -192,11 +197,65 @@ public class EliteDangerousOverlay implements NativeKeyListener, NativeMouseWhee
         }
         EliteDangerousOverlay app = new EliteDangerousOverlay();
         app.start();
+        runningApp = app;
         INSTANCE_ACTIVATION.register(() -> SwingUtilities.invokeLater(app::bringRunningInstanceToFront));
     }
 
+    private static volatile EliteDangerousOverlay runningApp;
+    /** An instance that cannot close normally in this time is ended, so that the new one can start. */
+    private static final long EXIT_LIMIT_MILLIS = 10_000L;
+
+    private static void onInstanceRequest(SingleInstanceCoordinator.Request request) {
+        switch (request) {
+            case ACTIVATE -> INSTANCE_ACTIVATION.request();
+            case EXIT -> exitForNewInstance();
+            case RESTART -> {
+                EliteDangerousOverlay app = runningApp;
+                if (app != null) {
+                    SwingUtilities.invokeLater(app::restart);
+                }
+            }
+        }
+    }
+
+    private static void exitForNewInstance() {
+        Thread.ofPlatform().daemon().name("rockhound-exit-limit").start(() -> {
+            try {
+                Thread.sleep(EXIT_LIMIT_MILLIS);
+            } catch (InterruptedException e) {
+                return;
+            }
+            Runtime.getRuntime().halt(0);
+        });
+        EliteDangerousOverlay app = runningApp;
+        if (app == null) {
+            // Still starting: there is nothing to save.
+            Thread.ofPlatform().daemon().name("rockhound-exit").start(() -> System.exit(0));
+            return;
+        }
+        SwingUtilities.invokeLater(() -> {
+            try {
+                OverlayAppRestart.persist(app.activeWindow());
+            } finally {
+                System.exit(0);
+            }
+        });
+    }
+
+    private void restart() {
+        try {
+            OverlayAppRestart.restart(activeWindow());
+        } catch (IOException e) {
+            System.err.println("[RockHound] Could not restart: " + e.getMessage());
+        }
+    }
+
+    private Window activeWindow() {
+        return passThroughMode ? passThroughFrame : decoratedDialog;
+    }
+
     private void bringRunningInstanceToFront() {
-        Window window = passThroughMode ? passThroughFrame : decoratedDialog;
+        Window window = activeWindow();
         if (window instanceof Frame frame) {
             frame.setExtendedState(frame.getExtendedState() & ~Frame.ICONIFIED);
         }

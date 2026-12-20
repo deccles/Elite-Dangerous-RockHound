@@ -74,6 +74,11 @@ public final class HoverClickPoller implements ActionListener {
         entries.add(new Entry(button, delayMs, action, enabled, hoverable));
     }
 
+    /** Forgets a button that is gone for good. */
+    public static void unregister(AbstractButton button) {
+        entries.removeIf(entry -> entry.button == button);
+    }
+
     @Override
     public void actionPerformed(ActionEvent e) {
         if (entries.isEmpty()) {

@@ -1,5 +1,6 @@
 package org.dce.ed.exec;
 
+import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -19,12 +20,16 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JPanel;
 
 import org.dce.ed.OverlayFrame;
 import org.dce.ed.OverlayPreferences;
 import org.dce.ed.exec.placeholder.ExecArgsTokenizer;
+import org.dce.ed.exec.placeholder.ExecPlaceholderContext;
 import org.dce.ed.exec.placeholder.ExecPlaceholderId;
 import org.dce.ed.exec.placeholder.ExecPlaceholderResolver;
+import org.dce.ed.state.SystemState;
 import org.dce.ed.ui.HoverClickPoller;
 import org.dce.ed.ui.OverlayOutlineButtonStyle;
 import org.dce.ed.ui.tabdock.OverlayTabId;
@@ -80,7 +85,100 @@ public final class ExecOverlayButtonSupport {
         button.addActionListener(runAction);
         HoverClickPoller.register(button, BUTTON_HOVER_DELAY_MS, () -> button.doClick(),
                 passThroughEnabledSupplier);
+        addPicker(button, binding, triggerService, passThroughEnabledSupplier);
         return button;
+    }
+
+    private static final String PICKER_KEY = "edo.execPicker";
+
+    /**
+     * Gives {@code button} an arrow with a list to pick from, when its script takes {@code $PICK_BODY} or
+     * {@code $PICK_SHIP}. A script that needs a ship can do nothing without one, so there the button itself opens
+     * the list too.
+     */
+    public static void addPicker(JButton button, ExecBinding binding, ExecTriggerService triggerService,
+            BooleanSupplier passThroughEnabledSupplier) {
+        Set<ExecPlaceholderId> used = new LinkedHashSet<>();
+        for (String token : ExecArgsTokenizer.tokenize(binding.getProgramArgs())) {
+            ExecPlaceholderId.fromToken(token).ifPresent(used::add);
+        }
+        boolean ship = used.contains(ExecPlaceholderId.PICK_SHIP);
+        if (triggerService == null || !ship && !used.contains(ExecPlaceholderId.PICK_BODY)) {
+            return;
+        }
+        String bindingId = binding.getId();
+        JButton arrow = new JButton();
+        ActionListener openList = e -> ExecPicker.toggle(ship ? button : arrow,
+                () -> ship ? shipChoices(triggerService) : bodyChoices(triggerService), picked -> {
+                    triggerService.setStatusListener(ExecOverlayButtonSupport::publishExecStatus);
+                    triggerService.runBindingNowById(bindingId, picked);
+                }, passThroughEnabledSupplier);
+        arrow.setToolTipText(ship ? "Choose a ship" : "Choose a planet or moon");
+        arrow.addActionListener(openList);
+        if (ship) {
+            for (ActionListener run : button.getActionListeners()) {
+                button.removeActionListener(run);
+            }
+            button.addActionListener(openList);
+        }
+        HoverClickPoller.register(arrow, BUTTON_HOVER_DELAY_MS, arrow::doClick, passThroughEnabledSupplier);
+        button.putClientProperty(PICKER_KEY, arrow);
+        stylePicker(button, OverlayPreferences.getUiFont());
+    }
+
+    private static ExecPicker.Choices shipChoices(ExecTriggerService triggerService) {
+        return new ExecPicker.Choices(List.of(), triggerService.storedShips().choices(), "No other ship is stored here");
+    }
+
+    private static ExecPicker.Choices bodyChoices(ExecTriggerService triggerService) {
+        ExecPlaceholderContext ctx = triggerService.placeholderContext();
+        SystemState system = ctx.systemState();
+        List<PickItem> bodies = system == null ? List.of()
+                : BodyPickList.of(system.getSystemName(), system.getBodies().values());
+        PickItem target = PickItem.find(bodies,
+                ExecPlaceholderResolver.resolveOne(ctx, null, ExecPlaceholderId.TARGET_BODY_NAME));
+        PickItem nearest = PickItem.find(bodies,
+                ExecPlaceholderResolver.resolveOne(ctx, null, ExecPlaceholderId.NEAR_BODY_NAME));
+        List<PickItem> first = new ArrayList<>();
+        if (target != null) {
+            first.add(new PickItem("Target: " + target.label(), target.value(), List.of()));
+        }
+        if (nearest != null && nearest != target) {
+            first.add(new PickItem("Nearest: " + nearest.label(), nearest.value(), List.of()));
+        }
+        return new ExecPicker.Choices(first, bodies, "No bodies known in this system yet");
+    }
+
+    /** The arrow beside {@code button}, or null. */
+    public static JButton pickerOf(JButton button) {
+        return button != null && button.getClientProperty(PICKER_KEY) instanceof JButton arrow ? arrow : null;
+    }
+
+    /** Styles the arrow like its button; call after styling the button. */
+    public static void stylePicker(JButton button, Font uiFont) {
+        JButton arrow = pickerOf(button);
+        if (arrow == null || uiFont == null) {
+            return;
+        }
+        OverlayOutlineButtonStyle.applyPrimaryHitSafeCompact(arrow, uiFont);
+        ExecPicker.Arrow icon = new ExecPicker.Arrow(true, button.getFont());
+        arrow.setIcon(icon);
+        arrow.setDisabledIcon(icon);
+        arrow.setPreferredSize(new Dimension(icon.getIconWidth() + 10, button.getPreferredSize().height));
+    }
+
+    /** {@code button} alone, or together with its arrow in one component, so that the two are never parted. */
+    public static JComponent withPicker(JButton button) {
+        JButton arrow = pickerOf(button);
+        if (arrow == null) {
+            return button;
+        }
+        JPanel pair = new JPanel(new BorderLayout());
+        pair.setOpaque(false);
+        pair.setAlignmentX(button.getAlignmentX());
+        pair.add(button, BorderLayout.CENTER);
+        pair.add(arrow, BorderLayout.EAST);
+        return pair;
     }
 
     /** Enables an action only when every placeholder argument has a value for a manual launch. */
@@ -93,7 +191,9 @@ public final class ExecOverlayButtonSupport {
         for (String token : ExecArgsTokenizer.tokenize(binding.getProgramArgs())) {
             ExecPlaceholderId.fromToken(token).ifPresent(id -> {
                 // Manual launches always create these values at click time.
-                if (id == ExecPlaceholderId.TRIGGER || id == ExecPlaceholderId.TIMESTAMP) {
+                // Without a picked body the script does what it does by default.
+                if (id == ExecPlaceholderId.TRIGGER || id == ExecPlaceholderId.TIMESTAMP
+                        || id == ExecPlaceholderId.PICK_BODY) {
                     return;
                 }
                 String value = placeholderValues != null ? placeholderValues.get(id.name()) : null;
@@ -104,13 +204,18 @@ public final class ExecOverlayButtonSupport {
             });
         }
         button.setEnabled(missing.isEmpty());
+        JButton arrow = pickerOf(button);
+        if (arrow != null) {
+            arrow.setEnabled(missing.isEmpty());
+        }
         if (missing.isEmpty()) {
             button.setToolTipText(null);
             return;
         }
         StringJoiner reason = new StringJoiner("; ");
         for (ExecPlaceholderId id : missing) {
-            reason.add(id.token() + " not set");
+            reason.add(id == ExecPlaceholderId.PICK_SHIP ? "No other ship is stored here"
+                    : id.token() + " not set");
         }
         button.setToolTipText(reason.toString());
     }
@@ -137,8 +242,9 @@ public final class ExecOverlayButtonSupport {
         Map<String, String> values = new java.util.LinkedHashMap<>();
         if (triggerService != null) {
             for (ExecPlaceholderId id : required) {
-                values.put(id.name(), ExecPlaceholderResolver.resolveOne(
-                        triggerService.placeholderContext(), null, id));
+                values.put(id.name(), id == ExecPlaceholderId.PICK_SHIP
+                        ? (triggerService.storedShips().here().isEmpty() ? "" : "stored here")
+                        : ExecPlaceholderResolver.resolveOne(triggerService.placeholderContext(), null, id));
             }
         }
         int count = Math.min(buttons.size(), bindings.size());
@@ -181,7 +287,7 @@ public final class ExecOverlayButtonSupport {
             return false;
         }
         for (JButton button : buttons) {
-            if (containsScreenPoint(button, screenPoint)) {
+            if (containsScreenPoint(button, screenPoint) || containsScreenPoint(pickerOf(button), screenPoint)) {
                 return true;
             }
         }

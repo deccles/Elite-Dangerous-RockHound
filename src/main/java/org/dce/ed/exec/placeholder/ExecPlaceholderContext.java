@@ -99,7 +99,7 @@ public final class ExecPlaceholderContext {
         return s != null ? s.get() : null;
     }
 
-    SystemState systemState() {
+    public SystemState systemState() {
         Supplier<SystemState> s = systemStateSupplier;
         return s != null ? s.get() : null;
     }

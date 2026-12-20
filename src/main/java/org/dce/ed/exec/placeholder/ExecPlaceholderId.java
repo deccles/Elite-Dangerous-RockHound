@@ -42,6 +42,8 @@ public enum ExecPlaceholderId {
     NEAR_BODY_NAME("Nearest body name on system tab"),
     BODY_NAME("Current body from Status"),
     FSS_PROGRESS("FSS scan progress in current system"),
+    PICK_BODY("Body in this system, chosen from a list beside the button (Unknown when none was chosen)"),
+    PICK_SHIP("Ship stored where you are docked, chosen from a list that the button opens"),
     TOTAL_BODIES("Total bodies in current system"),
     DOCKED("Whether docked (true/false)"),
     VISITED_BY_ME("Whether system was visited before (true/false)"),

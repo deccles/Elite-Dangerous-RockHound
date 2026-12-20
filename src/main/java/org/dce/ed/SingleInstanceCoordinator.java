@@ -16,14 +16,34 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 final class SingleInstanceCoordinator implements AutoCloseable {
 
     private static final String LOCK_FILE_NAME = "rockhound-instance.lock";
     private static final String PORT_FILE_NAME = "rockhound-instance.port";
-    private static final int SIGNAL_RETRY_COUNT = 40;
-    private static final long SIGNAL_RETRY_DELAY_MILLIS = 25L;
+    private static final long RETRY_DELAY_MILLIS = 25L;
+    /** How often the running instance is asked again to exit. */
+    private static final long SIGNAL_INTERVAL_MILLIS = 1_000L;
+    /** Longer than {@link EliteDangerousOverlay} lets an instance take to exit. */
+    static final long TAKE_OVER_WAIT_MILLIS = 15_000L;
     private static final int ACTIVATION_READ_TIMEOUT_MILLIS = 500;
+
+    /** What another process may ask of the running instance: one byte on its loopback port. */
+    enum Request {
+        /** Come to the front; sent by versions that did not replace a running instance. */
+        ACTIVATE(1),
+        /** Exit: a new instance is taking over. */
+        EXIT(2),
+        /** Start a replacement, which then takes over. */
+        RESTART(3);
+
+        final int code;
+
+        Request(int code) {
+            this.code = code;
+        }
+    }
 
     private final Path portFile;
     private final FileChannel lockChannel;
@@ -37,7 +57,7 @@ final class SingleInstanceCoordinator implements AutoCloseable {
             FileChannel lockChannel,
             FileLock lock,
             ServerSocket serverSocket,
-            Runnable activationHandler) throws IOException {
+            Consumer<Request> handler) throws IOException {
         this.portFile = portFile;
         this.lockChannel = lockChannel;
         this.lock = lock;
@@ -47,21 +67,23 @@ final class SingleInstanceCoordinator implements AutoCloseable {
         listenerThread = Thread.ofPlatform()
                 .daemon()
                 .name("rockhound-instance-activation")
-                .start(() -> listenForActivation(activationHandler));
+                .start(() -> listenForRequests(handler));
     }
 
-    static SingleInstanceCoordinator start(Path directory, Runnable activationHandler) throws IOException {
-        return tryStart(directory, activationHandler)
-                .orElseThrow(() -> new IOException("Another RockHound instance is already running"));
-    }
-
-    static Optional<SingleInstanceCoordinator> tryStart(Path directory, Runnable activationHandler) throws IOException {
+    /**
+     * Becomes the one running instance. One that runs already is asked to exit; empty when it has not done so
+     * within {@code waitMillis}.
+     */
+    static Optional<SingleInstanceCoordinator> takeOver(Path directory, Consumer<Request> handler, long waitMillis)
+            throws IOException {
         Files.createDirectories(directory);
         Path lockFile = directory.resolve(LOCK_FILE_NAME);
         Path portFile = directory.resolve(PORT_FILE_NAME);
-        IOException lastSignalFailure = null;
+        long start = System.nanoTime();
+        long nextSignal = 0L;
 
-        for (int attempt = 0; attempt < SIGNAL_RETRY_COUNT; attempt++) {
+        while (true) {
+            long elapsed = (System.nanoTime() - start) / 1_000_000L;
             FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
             FileLock acquiredLock = null;
             try {
@@ -71,37 +93,46 @@ final class SingleInstanceCoordinator implements AutoCloseable {
             }
 
             if (acquiredLock != null) {
-                return Optional.of(startPrimary(portFile, channel, acquiredLock, activationHandler));
+                return Optional.of(startPrimary(portFile, channel, acquiredLock, handler));
             }
             channel.close();
 
-            try {
-                signalExistingInstance(portFile);
+            if (elapsed >= waitMillis) {
                 return Optional.empty();
-            } catch (IOException e) {
-                lastSignalFailure = e;
+            }
+            if (elapsed >= nextSignal) {
+                try {
+                    signal(portFile, Request.EXIT);
+                    nextSignal = elapsed + SIGNAL_INTERVAL_MILLIS;
+                } catch (IOException e) {
+                    // It is only starting, or already closing: ask again, or find the lock free.
+                }
             }
 
             try {
-                Thread.sleep(SIGNAL_RETRY_DELAY_MILLIS);
+                Thread.sleep(RETRY_DELAY_MILLIS);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 throw new IOException("Interrupted while contacting the running RockHound instance", interrupted);
             }
         }
-        throw new IOException("Could not contact the running RockHound instance", lastSignalFailure);
+    }
+
+    /** Asks the running instance to come to the front, for when it did not exit. */
+    static void activateRunning(Path directory) throws IOException {
+        signal(directory.resolve(PORT_FILE_NAME), Request.ACTIVATE);
     }
 
     private static SingleInstanceCoordinator startPrimary(
             Path portFile,
             FileChannel channel,
             FileLock acquiredLock,
-            Runnable activationHandler) throws IOException {
+            Consumer<Request> handler) throws IOException {
         ServerSocket server = null;
         try {
             server = new ServerSocket();
             server.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
-            return new SingleInstanceCoordinator(portFile, channel, acquiredLock, server, activationHandler);
+            return new SingleInstanceCoordinator(portFile, channel, acquiredLock, server, handler);
         } catch (IOException | RuntimeException e) {
             closeAfterStartupFailure(server, acquiredLock, channel, e);
             throw e;
@@ -144,7 +175,7 @@ final class SingleInstanceCoordinator implements AutoCloseable {
         }
     }
 
-    private static void signalExistingInstance(Path portFile) throws IOException {
+    private static void signal(Path portFile, Request request) throws IOException {
         final int port;
         try {
             port = Integer.parseInt(Files.readString(portFile, StandardCharsets.US_ASCII).trim());
@@ -156,16 +187,19 @@ final class SingleInstanceCoordinator implements AutoCloseable {
         }
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 250);
-            socket.getOutputStream().write(1);
+            socket.getOutputStream().write(request.code);
         }
     }
 
-    private void listenForActivation(Runnable activationHandler) {
+    private void listenForRequests(Consumer<Request> handler) {
         while (!serverSocket.isClosed()) {
             try (Socket socket = serverSocket.accept()) {
                 socket.setSoTimeout(ACTIVATION_READ_TIMEOUT_MILLIS);
-                if (socket.getInputStream().read() == 1) {
-                    activationHandler.run();
+                int code = socket.getInputStream().read();
+                for (Request request : Request.values()) {
+                    if (request.code == code) {
+                        handler.accept(request);
+                    }
                 }
             } catch (SocketTimeoutException ignored) {
                 // Reject clients that connect without completing the one-byte protocol.

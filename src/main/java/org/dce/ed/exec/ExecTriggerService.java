@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
+import org.dce.ed.EdoTestFlags;
 import org.dce.ed.logreader.EliteEventType;
 import org.dce.ed.logreader.EliteLogEvent;
 import org.dce.ed.logreader.OwnedFleetCarrierTracker;
@@ -24,6 +25,7 @@ public final class ExecTriggerService {
 
     private final ExecBindingsStore store;
     private final CarrierFuelTracker fuelTracker = new CarrierFuelTracker();
+    private final StoredShipsTracker storedShips = new StoredShipsTracker();
     private volatile Supplier<ExecBindingsConfig> configSupplier;
     private volatile Consumer<String> statusListener;
     private volatile Supplier<String> carrierSystemSupplier;
@@ -109,13 +111,17 @@ public final class ExecTriggerService {
         return ExecPlaceholderResolver.resolveAll(placeholderContext, null);
     }
 
+    public StoredShipsTracker storedShips() {
+        return storedShips;
+    }
+
     public CarrierFuelTracker fuelTracker() {
         return fuelTracker;
     }
 
-    /** Load last {@code CarrierStats.FuelLevel} from recent journals (owned carrier when known). */
+    /** Loads the carrier's fuel level (owned carrier when known) and where the ships are from recent journals. */
     public void bootstrapFuelFromJournal(OwnedFleetCarrierTracker ownedTracker) {
-        CarrierFuelJournalBootstrap.replayInto(fuelTracker, ownedTracker);
+        CarrierFuelJournalBootstrap.replayInto(fuelTracker, storedShips, ownedTracker);
     }
 
     public ExecBindingsStore store() {
@@ -202,6 +208,7 @@ public final class ExecTriggerService {
             return;
         }
         if (event.getRawJson() != null) {
+            storedShips.observe(event.getRawJson());
             fuelTracker.estimator().observe(event.getRawJson(),
                     ownedTracker != null ? ownedTracker.getOwnedCarrierId() : 0L);
         }
@@ -288,11 +295,16 @@ public final class ExecTriggerService {
             publishStatus("Select a row to run.");
             return;
         }
-        runBindingNowInternal(binding);
+        runBindingNowInternal(binding, null);
     }
 
     /** Run a configured binding by persisted id (Control Panel buttons). */
     public void runBindingNowById(String bindingId) {
+        runBindingNowById(bindingId, null);
+    }
+
+    /** @param picked value of {@code $PICK_BODY} or {@code $PICK_SHIP}, or null */
+    public void runBindingNowById(String bindingId, String picked) {
         if (bindingId == null || bindingId.isBlank()) {
             publishStatus("Action not configured.");
             return;
@@ -300,7 +312,7 @@ public final class ExecTriggerService {
         ExecBindingsConfig config = currentConfig();
         for (ExecBinding binding : config.getBindings()) {
             if (binding != null && bindingId.equals(binding.getId())) {
-                runBindingNowInternal(binding);
+                runBindingNowInternal(binding, picked);
                 return;
             }
         }
@@ -337,7 +349,7 @@ public final class ExecTriggerService {
         return message;
     }
 
-    private void runBindingNowInternal(ExecBinding binding) {
+    private void runBindingNowInternal(ExecBinding binding, String picked) {
         ExecBindingsConfig config = currentConfig();
         ExecLaunchContext.Builder builder = ExecLaunchContext.builder(ExecTriggerId.MANUAL)
                 .carrierSystemName(carrierSystemName())
@@ -345,7 +357,8 @@ public final class ExecTriggerService {
                         ? Integer.valueOf(fuelTracker.getLastKnownFuelLevel()) : null)
                 .carrierFuelThreshold(config.getFleetTritiumLowThreshold())
                 .carrierCallsign(fuelTracker.getLastKnownCallsign())
-                .carrierName(fuelTracker.getLastKnownCarrierName());
+                .carrierName(fuelTracker.getLastKnownCarrierName())
+                .picked(picked);
         // Manual runs (Control Panel / Run now) skip binding delay; delay applies only to triggers.
         launch(binding, builder.build());
     }
@@ -413,6 +426,10 @@ public final class ExecTriggerService {
     private void launch(ExecBinding binding, ExecLaunchContext context) {
         notifyActivityChanged();
         publishStatus("Running " + runningLabel(binding) + "…");
+        if (EdoTestFlags.isolateUi()) {
+            // A test that opens the overlay reads the real journal and bindings: never act on the real game.
+            return;
+        }
         JarExecRunner.runAsync(binding, context, placeholderContext,
                 this::notifyActivityChanged,
                 result -> SwingUtilities.invokeLater(() -> {

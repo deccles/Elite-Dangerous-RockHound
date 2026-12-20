@@ -148,4 +148,16 @@ class ExecTriggerServiceTest {
         assertEquals("Failed: exit 1: boom",
                 ExecTriggerService.completionStatus(new JarExecRunner.RunResult(1, "boom")));
     }
+
+    /** A test run once pressed keys in the live game, because an overlay under test saw the real journal. */
+    @Test
+    void testsNeverStartAScript() {
+        org.junit.jupiter.api.Assertions.assertTrue(org.dce.ed.EdoTestFlags.isolateUi());
+        ExecBinding binding = new ExecBinding();
+        binding.setJarPath(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java.exe").toString());
+        binding.setProgramArgs("-version");
+        new ExecTriggerService().runBindingNow(binding);
+        assertEquals(0, Thread.getAllStackTraces().keySet().stream()
+                .filter(t -> t.getName().equals("EDO-ExecRunner")).count());
+    }
 }

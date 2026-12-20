@@ -68,6 +68,61 @@ class ExecOverlayButtonSupportTest {
         assertTrue(button.isEnabled());
     }
 
+    private static ExecBinding withArgs(String args) {
+        ExecBinding binding = new ExecBinding();
+        binding.setProgramArgs(args);
+        return binding;
+    }
+
+    @Test
+    void onlyScriptsThatPickGetAnArrow_andTheBodyIsOptional() {
+        ExecTriggerService service = new ExecTriggerService();
+        JButton plain = new JButton("Run");
+        ExecOverlayButtonSupport.addPicker(plain, withArgs("--play x $SYSTEM_NAME"), service, () -> false);
+        assertNull(ExecOverlayButtonSupport.pickerOf(plain));
+        assertEquals(plain, ExecOverlayButtonSupport.withPicker(plain));
+
+        JButton fetch = new JButton("Fetch");
+        ExecBinding binding = withArgs("--play jump $SYSTEM_NAME $PICK_BODY");
+        ExecOverlayButtonSupport.addPicker(fetch, binding, service, () -> false);
+        JButton arrow = ExecOverlayButtonSupport.pickerOf(fetch);
+        assertEquals(List.of(fetch, arrow), List.of(ExecOverlayButtonSupport.withPicker(fetch).getComponents()));
+        assertEquals(0, fetch.getActionListeners().length); // what the button itself does is left alone
+        ExecOverlayButtonSupport.applyRequiredPlaceholderAvailability(fetch, binding, Map.of("SYSTEM_NAME", "Sol"));
+        assertTrue(fetch.isEnabled() && arrow.isEnabled());
+        ExecOverlayButtonSupport.applyRequiredPlaceholderAvailability(fetch, binding, Map.of());
+        assertFalse(fetch.isEnabled() || arrow.isEnabled());
+    }
+
+    @Test
+    void theShipButtonIsActiveOnlyWhileAnotherShipIsStoredHere() {
+        ExecTriggerService service = new ExecTriggerService();
+        JButton button = new JButton("Switch Ship");
+        button.addActionListener(e -> { throw new AssertionError("ran without a ship"); });
+        ExecBinding binding = withArgs("--play switch-ship $PICK_SHIP");
+        ExecOverlayButtonSupport.addPicker(button, binding, service, () -> false);
+        ExecOverlayButtonSupport.refreshRequiredPlaceholderAvailability(List.of(button), List.of(binding), service);
+        assertFalse(button.isEnabled());
+        assertEquals("No other ship is stored here", button.getToolTipText());
+
+        for (String line : List.of("{\"event\":\"Docked\",\"MarketID\":5}", "{\"event\":\"StoredShips\",\"MarketID\":5,"
+                + "\"ShipsHere\":[{\"ShipID\":9,\"ShipType\":\"mandalay\"}]}")) {
+            service.storedShips().observe(com.google.gson.JsonParser.parseString(line).getAsJsonObject());
+        }
+        ExecOverlayButtonSupport.refreshRequiredPlaceholderAvailability(List.of(button), List.of(binding), service);
+        assertTrue(button.isEnabled());
+        button.doClick(); // opens the list (not on screen in a test) instead of running the script
+    }
+
+    @Test
+    void whatWasPickedReachesTheScript() {
+        var ctx = new org.dce.ed.exec.placeholder.ExecPlaceholderContext();
+        var picked = ExecLaunchContext.builder(ExecTriggerId.MANUAL).picked("Sol 3 a").build();
+        var plain = ExecLaunchContext.builder(ExecTriggerId.MANUAL).build();
+        assertEquals("Sol 3 a", org.dce.ed.exec.placeholder.ExecPlaceholderResolver.resolveToken(ctx, picked, "$PICK_BODY"));
+        assertEquals("Unknown", org.dce.ed.exec.placeholder.ExecPlaceholderResolver.resolveToken(ctx, plain, "$PICK_BODY"));
+    }
+
     private static ExecBinding bindingForTab(String name, OverlayTabId tab) {
         ExecBinding binding = new ExecBinding();
         binding.setName(name);

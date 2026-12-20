@@ -18,6 +18,7 @@ public final class ExecLaunchContext {
     private final String carrierCallsign;
     private final String carrierName;
     private final String clipboard;
+    private final String picked;
     private final EliteEventType journalEventType;
 
     private ExecLaunchContext(Builder builder) {
@@ -30,6 +31,7 @@ public final class ExecLaunchContext {
         this.carrierCallsign = builder.carrierCallsign;
         this.carrierName = builder.carrierName;
         this.clipboard = builder.clipboard;
+        this.picked = builder.picked;
         this.journalEventType = builder.journalEventType;
     }
 
@@ -67,6 +69,11 @@ public final class ExecLaunchContext {
 
     public String getClipboard() {
         return clipboard;
+    }
+
+    /** What was chosen from the list beside the button, or null. */
+    public String getPicked() {
+        return picked;
     }
 
     public EliteEventType getJournalEventType() {
@@ -114,6 +121,7 @@ public final class ExecLaunchContext {
         private String carrierCallsign;
         private String carrierName;
         private String clipboard;
+        private String picked;
         private EliteEventType journalEventType;
 
         private Builder(ExecTriggerId trigger) {
@@ -157,6 +165,11 @@ public final class ExecLaunchContext {
 
         public Builder clipboard(String clipboard) {
             this.clipboard = clipboard;
+            return this;
+        }
+
+        public Builder picked(String picked) {
+            this.picked = picked;
             return this;
         }
 
