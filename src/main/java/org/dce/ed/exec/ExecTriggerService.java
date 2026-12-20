@@ -201,6 +201,10 @@ public final class ExecTriggerService {
         if (event == null) {
             return;
         }
+        if (event.getRawJson() != null) {
+            fuelTracker.estimator().observe(event.getRawJson(),
+                    ownedTracker != null ? ownedTracker.getOwnedCarrierId() : 0L);
+        }
         if (event.getType() == EliteEventType.CARRIER_STATS) {
             handleCarrierStatsTritium(event, ownedTracker);
         }

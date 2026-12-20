@@ -14,7 +14,7 @@ import org.dce.ed.logreader.OwnedFleetCarrierTracker;
 import com.google.gson.JsonObject;
 
 /**
- * Replays recent {@code CarrierStats} journal events so {@link CarrierFuelTracker} has a fuel level
+ * Replays recent journal events ({@code CarrierStats}, and the jumps and deposits since) so {@link CarrierFuelTracker} has a fuel level
  * before the player opens carrier management again this session.
  */
 public final class CarrierFuelJournalBootstrap {
@@ -48,11 +48,12 @@ public final class CarrierFuelJournalBootstrap {
         long ownedId = ownedTracker != null ? ownedTracker.getOwnedCarrierId() : 0L;
         JsonObject lastMatchingStats = null;
         for (EliteLogEvent event : events) {
-            if (event == null || event.getType() != EliteEventType.CARRIER_STATS) {
+            JsonObject raw = event == null ? null : event.getRawJson();
+            if (raw == null) {
                 continue;
             }
-            JsonObject raw = event.getRawJson();
-            if (raw == null) {
+            fuelTracker.estimator().observe(raw, ownedId);
+            if (event.getType() != EliteEventType.CARRIER_STATS) {
                 continue;
             }
             long carrierId = CarrierFuelTracker.fuelCarrierIdFromJson(raw);

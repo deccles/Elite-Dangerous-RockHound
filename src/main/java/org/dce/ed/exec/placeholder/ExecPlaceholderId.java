@@ -30,6 +30,7 @@ public enum ExecPlaceholderId {
     CARRIER_NAME("Fleet carrier name"),
     CARRIER_CALLSIGN("Fleet carrier callsign"),
     CARRIER_FUEL_LEVEL("Tritium in carrier tank (tons)"),
+    CARRIER_FUEL_NEEDED("Tritium that fills the carrier tank, counting jumps since the last reading (tons)"),
     CARRIER_FUEL_THRESHOLD("Configured low-tritium threshold (tons)"),
     CARRIER_PARKED_BODY_ID("Body id the carrier is parked at"),
     COMMANDER_ABOARD_CARRIER("Whether commander is aboard the fleet carrier (true/false)"),

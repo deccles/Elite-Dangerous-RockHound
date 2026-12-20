@@ -13,6 +13,12 @@ public final class CarrierFuelTracker {
     private String lastKnownCarrierName;
     private String lastKnownCallsign;
     private boolean lowLatched;
+    private final CarrierFuelEstimator estimator = new CarrierFuelEstimator();
+
+    /** Tank level now, counting jumps made since Elite last reported it. */
+    public CarrierFuelEstimator estimator() {
+        return estimator;
+    }
 
     public int getLastKnownFuelLevel() {
         return lastKnownFuelLevel;

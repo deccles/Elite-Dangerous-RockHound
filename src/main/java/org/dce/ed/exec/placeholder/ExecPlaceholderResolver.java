@@ -101,6 +101,11 @@ public final class ExecPlaceholderResolver {
                 }
                 yield fuel >= 0 ? Integer.toString(fuel) : null;
             }
+            case CARRIER_FUEL_NEEDED -> {
+                CarrierFuelTracker ft = ctx.fuelTracker();
+                int needed = ft != null ? ft.estimator().needed() : -1;
+                yield needed >= 0 ? Integer.toString(needed) : null;
+            }
             case CARRIER_FUEL_THRESHOLD -> {
                 int threshold = ctx.tritiumThreshold();
                 if (launch != null && launch.getCarrierFuelThreshold() != null) {
