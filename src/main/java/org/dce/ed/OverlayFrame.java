@@ -1058,6 +1058,7 @@ public class OverlayFrame extends JFrame implements OverlayUiPreviewHost {
             state.setCarrierJumpDepartureTime(null);
         }
         state.setCarrierJumpTargetSystem(carrierJumpTargetSystem);
+        state.setCarrierJumpBookedBy(execTriggerService.bookedJump().bookedBy());
         if (carrierJumpCooldownEndTime != null) {
             state.setCarrierJumpCooldownEndTime(carrierJumpCooldownEndTime.toString());
         } else {
@@ -1147,6 +1148,7 @@ public class OverlayFrame extends JFrame implements OverlayUiPreviewHost {
     private void restoreCarrierJumpCountdownFromSession(Instant departure, String targetSystem, EdoSessionState state) {
         carrierJumpDepartureTime = departure;
         carrierJumpTargetSystem = targetSystem;
+        execTriggerService.bookedJump().restore(state.getCarrierJumpBookedBy(), departure);
         setTitleBarText("");
         if (carrierJumpCountdownTimer != null) {
             carrierJumpCountdownTimer.stop();

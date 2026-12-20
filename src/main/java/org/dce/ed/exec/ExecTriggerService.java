@@ -27,6 +27,7 @@ public final class ExecTriggerService {
     private final CarrierFuelTracker fuelTracker = new CarrierFuelTracker();
     private final StoredShipsTracker storedShips = new StoredShipsTracker();
     private final SystemStations systemStations = new SystemStations();
+    private final BookedCarrierJump bookedJump = new BookedCarrierJump();
     private volatile Supplier<ExecBindingsConfig> configSupplier;
     private volatile Consumer<String> statusListener;
     private volatile Supplier<String> carrierSystemSupplier;
@@ -116,6 +117,26 @@ public final class ExecTriggerService {
         return systemStations;
     }
 
+    public BookedCarrierJump bookedJump() {
+        return bookedJump;
+    }
+
+    /** Cancels the jump that the binding of that id booked, with the program that booked it. */
+    public void cancelBookedJump(String bindingId) {
+        for (ExecBinding binding : currentConfig().getBindings()) {
+            if (binding != null && binding.getId() != null && binding.getId().equals(bindingId)) {
+                ExecBinding cancel = new ExecBinding();
+                cancel.setName("Cancel");
+                cancel.setProgramName(binding.getProgramName());
+                cancel.setJarPath(binding.getJarPath());
+                cancel.setProgramArgs(BookedCarrierJump.CANCEL_ARGS);
+                runBindingNowInternal(cancel, null);
+                return;
+            }
+        }
+        publishStatus("Action no longer configured.");
+    }
+
     public StoredShipsTracker storedShips() {
         return storedShips;
     }
@@ -197,6 +218,9 @@ public final class ExecTriggerService {
     }
 
     public void onFleetCooldownComplete() {
+        if (bookedJump.takeCancelledByButton()) {
+            return;
+        }
         fireTrigger(ExecTriggerId.FLEET_COOLDOWN_COMPLETE, buildFleetCooldownLaunchContext());
     }
 
@@ -214,6 +238,8 @@ public final class ExecTriggerService {
         }
         if (event.getRawJson() != null) {
             storedShips.observe(event.getRawJson());
+            bookedJump.observe(event.getRawJson(), ownedTracker != null ? ownedTracker.getOwnedCarrierId() : 0L,
+                    java.time.Instant.now());
             fuelTracker.estimator().observe(event.getRawJson(),
                     ownedTracker != null ? ownedTracker.getOwnedCarrierId() : 0L);
         }
@@ -431,6 +457,9 @@ public final class ExecTriggerService {
     private void launch(ExecBinding binding, ExecLaunchContext context) {
         notifyActivityChanged();
         publishStatus("Running " + runningLabel(binding) + "…");
+        if (!withoutDestination(binding, context)) {
+            bookedJump.launched(binding, java.time.Instant.now());
+        }
         if (EdoTestFlags.isolateUi()) {
             // A test that opens the overlay reads the real journal and bindings: never act on the real game.
             return;
@@ -441,6 +470,18 @@ public final class ExecTriggerService {
                     publishStatus(completionStatus(result));
                     notifyActivityChanged();
                 }));
+    }
+
+    /** A jump script started without a destination, as the cooldown does when no route is loaded, does nothing. */
+    boolean withoutDestination(ExecBinding binding, ExecLaunchContext context) {
+        if (!BookedCarrierJump.books(binding)) {
+            return false;
+        }
+        java.util.List<String> args = org.dce.ed.exec.placeholder.ExecPlaceholderSubstitutor.expandProgramArgs(
+                binding.getProgramArgs(), placeholderContext, context,
+                ExecPlaceholderResolver.resolveAll(placeholderContext, context));
+        int destination = args.indexOf("--play") + 2;
+        return destination >= args.size() || ExecPlaceholderResolver.UNKNOWN.equalsIgnoreCase(args.get(destination));
     }
 
     static String completionStatus(JarExecRunner.RunResult result) {

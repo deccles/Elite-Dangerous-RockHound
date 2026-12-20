@@ -41,6 +41,8 @@ public final class EdoSessionState {
     /** ISO-8601 instant when carrier jump completes. */
     private String carrierJumpDepartureTime;
     private String carrierJumpTargetSystem;
+    /** Id of the script button that booked the jump. */
+    private String carrierJumpBookedBy;
     /** ISO-8601 instant when fleet-carrier jump cooldown ends (5 min window after jump). */
     private String carrierJumpCooldownEndTime;
 
@@ -383,6 +385,14 @@ public final class EdoSessionState {
 
     public void setCarrierJumpDepartureTime(String carrierJumpDepartureTime) {
         this.carrierJumpDepartureTime = carrierJumpDepartureTime;
+    }
+
+    public String getCarrierJumpBookedBy() {
+        return carrierJumpBookedBy;
+    }
+
+    public void setCarrierJumpBookedBy(String carrierJumpBookedBy) {
+        this.carrierJumpBookedBy = carrierJumpBookedBy;
     }
 
     public String getCarrierJumpTargetSystem() {

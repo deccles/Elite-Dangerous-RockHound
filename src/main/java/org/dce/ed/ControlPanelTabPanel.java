@@ -305,7 +305,7 @@ public final class ControlPanelTabPanel extends JPanel {
 
             ActionListener runAction = e -> runBindingById(bindingId);
             button.addActionListener(runAction);
-            HoverClickPoller.register(button, BUTTON_HOVER_DELAY_MS, () -> button.doClick(),
+            HoverClickPoller.register(button, BUTTON_HOVER_DELAY_MS, () -> ExecOverlayButtonSupport.hoverClick(button),
                     passThroughEnabledSupplier);
 
             actionButtons.add(button);

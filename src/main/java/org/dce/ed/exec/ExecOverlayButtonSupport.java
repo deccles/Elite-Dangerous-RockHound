@@ -82,7 +82,7 @@ public final class ExecOverlayButtonSupport {
         button.setPreferredSize(new Dimension(pref.width, height));
         ActionListener runAction = e -> runBindingById(triggerService, bindingId);
         button.addActionListener(runAction);
-        HoverClickPoller.register(button, BUTTON_HOVER_DELAY_MS, () -> button.doClick(),
+        HoverClickPoller.register(button, BUTTON_HOVER_DELAY_MS, () -> hoverClick(button),
                 passThroughEnabledSupplier);
         addPicker(button, binding, triggerService, passThroughEnabledSupplier);
         return button;
@@ -92,9 +92,77 @@ public final class ExecOverlayButtonSupport {
 
     /**
      * Makes {@code button} open a list to pick from, with a V after its name, when its script takes
-     * {@code $PICK_BODY} or {@code $PICK_SHIP}.
+     * {@code $PICK_BODY} or {@code $PICK_SHIP}; and one that books a carrier jump cancel that jump while it can.
      */
     public static void addPicker(JButton button, ExecBinding binding, ExecTriggerService triggerService,
+            BooleanSupplier passThroughEnabledSupplier) {
+        addList(button, binding, triggerService, passThroughEnabledSupplier);
+        if (triggerService == null || !BookedCarrierJump.books(binding)) {
+            return;
+        }
+        String bindingId = binding.getId();
+        for (ActionListener usual : button.getActionListeners()) {
+            button.removeActionListener(usual);
+            button.addActionListener(e -> {
+                // What the button says is what it does, also when the jump is booked or leaves in this moment.
+                if (button.getClientProperty(CANCELS_KEY) == null) {
+                    usual.actionPerformed(e);
+                } else if (button.isEnabled()) {
+                    button.setEnabled(false);
+                    triggerService.setStatusListener(ExecOverlayButtonSupport::publishExecStatus);
+                    triggerService.cancelBookedJump(bindingId);
+                }
+            });
+        }
+    }
+
+    private static final String CANCELS_KEY = "edo.execCancels";
+    private static final String CHANGED_KEY = "edo.execChangedUnderPointer";
+
+    /** A hover does not count while the button has changed under the pointer and not been left since. */
+    public static void hoverClick(JButton button) {
+        if (button.getClientProperty(CHANGED_KEY) == null) {
+            button.doClick();
+        }
+    }
+
+    /** Makes the button that booked a carrier jump say Cancel until the jump is cancelled or leaves. */
+    static void showCancel(JButton button, ExecBinding binding, BookedCarrierJump.Cancel cancel, boolean scriptRunning,
+            boolean pointerOver) {
+        boolean cancels = cancel != BookedCarrierJump.Cancel.NO;
+        if (cancels != (button.getClientProperty(CANCELS_KEY) != null)) {
+            button.putClientProperty(CANCELS_KEY, cancels ? Boolean.TRUE : null);
+            button.putClientProperty(CHANGED_KEY, Boolean.TRUE);
+            button.setText(cancels ? "Cancel" : binding.controlPanelLabel());
+            stylePicker(button);
+            fit(button);
+        } else if (!pointerOver) {
+            button.putClientProperty(CHANGED_KEY, null);
+        }
+        if (cancels) {
+            button.setEnabled(cancel == BookedCarrierJump.Cancel.POSSIBLE && !scriptRunning);
+            button.setToolTipText(cancel == BookedCarrierJump.Cancel.TOO_LATE
+                    ? "Too late to cancel: the jump is locked for its last 10 minutes"
+                    : scriptRunning ? "A script is running" : "Cancel the carrier jump");
+        }
+    }
+
+    /** As wide as what it says now needs. */
+    private static void fit(JButton button) {
+        button.setPreferredSize(null);
+        Dimension pref = button.getPreferredSize();
+        button.setPreferredSize(new Dimension(pref.width, Math.max(28, pref.height)));
+        button.revalidate();
+        button.repaint();
+    }
+
+    private static boolean pointerOver(JButton button) {
+        java.awt.PointerInfo pointer = java.awt.GraphicsEnvironment.isHeadless() ? null
+                : java.awt.MouseInfo.getPointerInfo();
+        return pointer != null && containsScreenPoint(button, pointer.getLocation());
+    }
+
+    private static void addList(JButton button, ExecBinding binding, ExecTriggerService triggerService,
             BooleanSupplier passThroughEnabledSupplier) {
         Set<ExecPlaceholderId> used = new LinkedHashSet<>();
         for (String token : ExecArgsTokenizer.tokenize(binding.getProgramArgs())) {
@@ -120,6 +188,7 @@ public final class ExecOverlayButtonSupport {
             triggerService.runBindingNowById(bindingId, picked);
         }, passThroughEnabledSupplier));
         stylePicker(button);
+        fit(button); // the V needs room too
     }
 
     /** The list opens with the stations known already; any others are added to it when EDSM answers. */
@@ -164,6 +233,11 @@ public final class ExecOverlayButtonSupport {
     /** Puts the V after the name of a button that opens a list; call after styling the button. */
     public static void stylePicker(JButton button) {
         if (button == null || button.getClientProperty(OPENS_LIST_KEY) == null) {
+            return;
+        }
+        if (button.getClientProperty(CANCELS_KEY) != null) {
+            button.setIcon(null);
+            button.setDisabledIcon(null);
             return;
         }
         ExecPicker.Arrow after = new ExecPicker.Arrow(true, button.getFont());
@@ -237,7 +311,15 @@ public final class ExecOverlayButtonSupport {
         }
         int count = Math.min(buttons.size(), bindings.size());
         for (int i = 0; i < count; i++) {
-            applyRequiredPlaceholderAvailability(buttons.get(i), bindings.get(i), values);
+            JButton button = buttons.get(i);
+            ExecBinding binding = bindings.get(i);
+            BookedCarrierJump.Cancel cancel = triggerService == null || !BookedCarrierJump.books(binding)
+                    ? BookedCarrierJump.Cancel.NO
+                    : triggerService.bookedJump().cancel(binding.getId(), java.time.Instant.now());
+            if (cancel == BookedCarrierJump.Cancel.NO) {
+                applyRequiredPlaceholderAvailability(button, binding, values);
+            }
+            showCancel(button, binding, cancel, JarExecRunner.runningProcessCount() > 0, pointerOver(button));
         }
     }
 
