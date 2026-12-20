@@ -6,7 +6,7 @@ import java.util.List;
  * A row of the list beside a script's button.
  *
  * @param label shown
- * @param value passed to the script
+ * @param value passed to the script, or null for a row that only tells something
  * @param more  rows that this one opens, such as a planet's moons
  */
 public record PickItem(String label, String value, List<PickItem> more) {

@@ -31,6 +31,7 @@ public final class StoredShipsTracker {
     private final Map<Integer, Stored> stored = new HashMap<>();
     private final Map<Integer, String> names = new HashMap<>();
     private long dockedAt;
+    private Ship current;
 
     /** The ships that can be switched to at the station or carrier where the commander is docked, by type name. */
     public synchronized List<Ship> here() {
@@ -44,6 +45,15 @@ public final class StoredShipsTracker {
         }
         out.sort(Comparator.comparing(Ship::typeName, String.CASE_INSENSITIVE_ORDER).thenComparingInt(Ship::id));
         return out;
+    }
+
+    /** The ship being flown, as a row that only tells, or nothing when the journal has not named it. */
+    public synchronized List<PickItem> currentChoice() {
+        if (current == null) {
+            return List.of();
+        }
+        return List.of(new PickItem("Current: " + current.typeName()
+                + (current.name().isEmpty() ? "" : " (" + current.name() + ")"), null, List.of()));
     }
 
     /**
@@ -91,8 +101,18 @@ public final class StoredShipsTracker {
                     stored.put(was.ship().id(), new Stored(was.ship(), IN_TRANSIT)); // until the shipyard lists it
                 }
             }
-            case "Loadout" -> names.put((int) number(e, "ShipID"), text(e, "ShipName"));
-            case "SetUserShipName" -> names.put((int) number(e, "ShipID"), text(e, "UserShipName"));
+            case "Loadout" -> {
+                int id = (int) number(e, "ShipID");
+                names.put(id, text(e, "ShipName"));
+                current = new Ship(id, ShipTypeNames.display(text(e, "Ship")), text(e, "ShipName"));
+            }
+            case "SetUserShipName" -> {
+                int id = (int) number(e, "ShipID");
+                names.put(id, text(e, "UserShipName"));
+                if (current != null && current.id() == id) {
+                    current = new Ship(id, current.typeName(), text(e, "UserShipName"));
+                }
+            }
             case "Docked" -> dockedAt = number(e, "MarketID");
             case "Undocked" -> dockedAt = 0L;
             case "Location", "CarrierJump" -> dockedAt = flag(e, "Docked") ? number(e, "MarketID") : 0L;
@@ -104,6 +124,7 @@ public final class StoredShipsTracker {
     private void store(JsonObject s, long marketId) {
         String type = text(s, "ShipType");
         String shown = text(s, "ShipType_Localised");
+        ShipTypeNames.learn(type, shown); // the game's spelling, for events that give only the type
         if (!type.isEmpty()) {
             put((int) number(s, "ShipID"), shown.isEmpty() ? ShipTypeNames.display(type) : shown, text(s, "Name"),
                     marketId);

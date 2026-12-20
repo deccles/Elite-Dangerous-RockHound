@@ -210,11 +210,19 @@ final class ExecPicker {
             JPanel column = new JPanel(new GridLayout(perColumn, 1));
             column.setBackground(EdoUi.Internal.HIT_PLATE_BG);
             for (Row row : list.subList(from, Math.min(list.size(), from + perColumn))) {
-                column.add(button(row, live));
+                column.add(row.item().value() == null ? note(row.item().label()) : button(row, live));
             }
             all.add(column);
         }
         return all;
+    }
+
+    private static JLabel note(String text) {
+        JLabel l = new JLabel(text);
+        l.setFont(OverlayPreferences.getUiFont());
+        l.setForeground(EdoUi.Internal.OUTLINE_IDLE);
+        l.setBorder(BorderFactory.createEmptyBorder(3, 8, 3, 8));
+        return l;
     }
 
     private JButton button(Row row, boolean live) {

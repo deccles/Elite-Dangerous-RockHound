@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
 
+import javax.swing.JButton;
+import javax.swing.JPanel;
+
 import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonParser;
@@ -55,6 +58,23 @@ class StoredShipsTrackerTest {
         assertEquals(List.of("Anaconda (Exception Handler)", "Caspian Explorer (Far)"), offered());
         journal("{\"event\":\"Docked\",\"MarketID\":99}");
         assertEquals(List.of(), offered());
+    }
+
+    @Test
+    void theShipBeingFlownIsNamed_butCannotBePicked() {
+        assertEquals(List.of(), ships.currentChoice());
+        journal(DOCKED, STORED, "{\"event\":\"Loadout\",\"Ship\":\"type9\",\"ShipID\":40,\"ShipName\":\"\"}");
+        assertEquals(List.of(new PickItem("Current: Type-9 Heavy", null, List.of())), ships.currentChoice());
+        journal("{\"event\":\"SetUserShipName\",\"ShipID\":40,\"UserShipName\":\"Cow\"}");
+        assertEquals("Current: Type-9 Heavy (Cow)", ships.currentChoice().get(0).label());
+        onlyStoredShipsAreButtons();
+    }
+
+    /** The row for the ship being flown is text, so neither a click nor resting the pointer there starts anything. */
+    private void onlyStoredShipsAreButtons() {
+        ExecPicker picker = new ExecPicker(new JButton(), s -> { }, () -> false);
+        JPanel list = picker.content(new ExecPicker.Choices(ships.currentChoice(), ships.choices(), ""));
+        assertEquals(offered(), ExecPicker.buttonsIn(list).stream().map(JButton::getText).toList());
     }
 
     @Test

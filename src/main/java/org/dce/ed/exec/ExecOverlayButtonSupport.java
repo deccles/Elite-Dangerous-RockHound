@@ -130,7 +130,8 @@ public final class ExecOverlayButtonSupport {
     }
 
     private static ExecPicker.Choices shipChoices(ExecTriggerService triggerService) {
-        return new ExecPicker.Choices(List.of(), triggerService.storedShips().choices(), "No other ship is stored here");
+        return new ExecPicker.Choices(triggerService.storedShips().currentChoice(),
+                triggerService.storedShips().choices(), "No other ship is stored here");
     }
 
     private static ExecPicker.Choices bodyChoices(ExecTriggerService triggerService) {
