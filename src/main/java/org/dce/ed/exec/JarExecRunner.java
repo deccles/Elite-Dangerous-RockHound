@@ -118,7 +118,21 @@ public final class JarExecRunner {
         if (tail.isEmpty() || tail.regionMatches(true, 0, "Exit ", 0, 5)) {
             return "exit " + result.exitCode();
         }
-        String summary = truncateConcise(firstLine(tail), CONCISE_STATUS_MAX_LEN);
+        // RoboHound says why on its last line; libraries may have written their own notices before it.
+        String own = "";
+        String other = "";
+        for (String line : tail.split("\\R")) {
+            line = line.trim();
+            if (line.startsWith("[RoboHound]")) {
+                own = line.substring("[RoboHound]".length()).replaceFirst("^\\s*- ", "").trim();
+            } else if (other.isEmpty() && !line.startsWith("SLF4J")) {
+                other = line;
+            }
+        }
+        if (!own.isEmpty()) {
+            return truncateConcise(own, 2 * CONCISE_STATUS_MAX_LEN);
+        }
+        String summary = truncateConcise(other, CONCISE_STATUS_MAX_LEN);
         if (summary.isEmpty()) {
             return "exit " + result.exitCode();
         }
@@ -327,7 +341,7 @@ public final class JarExecRunner {
             String line;
             while ((line = reader.readLine()) != null && sb.length() < maxChars) {
                 if (sb.length() > 0) {
-                    sb.append(' ');
+                    sb.append('\n');
                 }
                 sb.append(line);
             }

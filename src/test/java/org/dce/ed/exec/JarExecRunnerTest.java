@@ -85,4 +85,15 @@ class JarExecRunnerTest {
         assertTrue(JarExecRunner.isUserCancelled(new JarExecRunner.RunResult(2, "Exit 2 at now")));
         assertFalse(JarExecRunner.isUserCancelled(new JarExecRunner.RunResult(1, "Exit 1 — Interrupted.")));
     }
+
+    @Test
+    void formatConciseStatus_givesRoboHoundsOwnReason_notALibrarysNotice() {
+        String notice = "Exit 1 at now — SLF4J(W): No SLF4J providers were found.\nSLF4J(W): Defaulting to no-operation\n";
+        assertEquals("Switch ship: the docked menu was not seen", JarExecRunner.formatConciseStatus(
+                new JarExecRunner.RunResult(1, notice + "[RoboHound] Switch ship: the docked menu was not seen")));
+        assertEquals("Ship services: no", JarExecRunner.formatConciseStatus(new JarExecRunner.RunResult(1,
+                notice + "[RoboHound] Completed with 1 error(s):\n[RoboHound]   - Ship services: no")));
+        assertEquals("exit 1", JarExecRunner.formatConciseStatus(new JarExecRunner.RunResult(1, notice)));
+        assertEquals("exit 1: boom", JarExecRunner.formatConciseStatus(new JarExecRunner.RunResult(1, notice + "boom")));
+    }
 }
