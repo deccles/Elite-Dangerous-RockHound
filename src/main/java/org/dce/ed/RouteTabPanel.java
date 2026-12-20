@@ -77,6 +77,7 @@ import org.dce.ed.exec.ExecBinding;
 import org.dce.ed.exec.ExecOverlayButtonSupport;
 import org.dce.ed.exec.ExecTriggerId;
 import org.dce.ed.exec.ExecTriggerService;
+import org.dce.ed.ui.WrapLayout;
 import org.dce.ed.ui.tabdock.OverlayTabId;
 import org.dce.ed.ui.OverlayScrollPaneSupport;
 import org.dce.ed.ui.OverlayTransparentChrome;
@@ -938,7 +939,7 @@ public class RouteTabPanel extends JPanel {
 		customRouteWarningStrip.setVisible(false);
 
 		// Right-justified under the last table row; hosts Exec script buttons (and Fleet Carrier Clear).
-		routeCopyStrip = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+		routeCopyStrip = new JPanel(new WrapLayout(FlowLayout.RIGHT, 0, 0));
 		routeCopyStrip.setOpaque(false);
 		routeCopyStrip.setBorder(new EmptyBorder(ROUTE_COPY_STRIP_GAP_PX, 4, 4, 4));
 		routeCopyStrip.setVisible(false);
@@ -1108,6 +1109,8 @@ public class RouteTabPanel extends JPanel {
 		if (w <= 0 || h <= 0) {
 			return;
 		}
+		// The strip's height depends on its width: buttons that do not fit wrap onto another row.
+		routeCopyStrip.setSize(w, routeCopyStrip.getHeight());
 		int stripH = preferredRouteCopyStripHeight();
 		int warnH = preferredCustomRouteWarningHeight();
 		int maxTableH = Math.max(0, h - stripH - warnH);

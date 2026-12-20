@@ -110,12 +110,20 @@ public final class WrapLayout extends FlowLayout {
 
     private void moveComponents(Container target, int x, int y, int width, int height,
             int rowStart, int rowEnd) {
+        int rowWidth = 0;
+        for (int i = rowStart; i < rowEnd; i++) {
+            Component m = target.getComponent(i);
+            if (m.isVisible()) {
+                rowWidth += (rowWidth > 0 ? getHgap() : 0) + m.getWidth();
+            }
+        }
+        int slack = Math.max(0, width - rowWidth);
         switch (getAlignment()) {
             case LEFT -> {
                 // x already set
             }
-            case CENTER -> x += width / 2;
-            case RIGHT -> x += width;
+            case CENTER -> x += slack / 2;
+            case RIGHT -> x += slack;
             default -> {
             }
         }
