@@ -34,17 +34,28 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
 import org.dce.ed.OverlayPreferences;
+import org.dce.ed.exec.SystemStations.Station;
 import org.dce.ed.ui.EdoUi;
 import org.dce.ed.ui.HoverClickPoller;
 
 /**
- * The list beside a script's button, of bodies or ships. It is a window of its own that never takes the focus, so it can be
+ * The list under a script's button, of bodies or ships. It is a window of its own that never takes the focus, so it can be
  * clicked while the overlay itself lets clicks through to the game; resting the pointer on a row works there too.
  */
 final class ExecPicker {
 
-    /** What is listed: {@code first} above {@code items}, or the text {@code empty} when there are no items. */
-    record Choices(List<PickItem> first, List<PickItem> items, String empty) {
+    /**
+     * What is listed: {@code first} above {@code items}, or above the text {@code empty} when there are no items.
+     *
+     * @param unplaced       stations that cannot be shown at a body, listed below
+     * @param stationsFailed the stations are not known, which is told below
+     */
+    record Choices(List<PickItem> first, List<PickItem> items, String empty, List<Station> unplaced,
+            boolean stationsFailed) {
+
+        Choices(List<PickItem> first, List<PickItem> items, String empty) {
+            this(first, items, empty, List.of(), false);
+        }
     }
 
     /** Picking starts a script, so resting on a row takes longer than on an ordinary button. */
@@ -53,6 +64,7 @@ final class ExecPicker {
     private static final int LEAVE_MS = 700;
     private static final int POLL_MS = 100;
     private static final int MAX_ROWS = 16;
+    private static final int MAX_UNPLACED = 6;
 
     private static ExecPicker open;
 
@@ -62,6 +74,10 @@ final class ExecPicker {
     private final List<JButton> rows = new ArrayList<>();
     private final JPanel innerSide = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
     private List<PickItem> shown = List.of();
+    /** The item whose inner rows are shown, or null. */
+    private PickItem opened;
+    private JPanel outer;
+    private JPanel foot;
     private JWindow window;
     private Timer leaveTimer;
     private long outsideSince = -1L;
@@ -88,17 +104,44 @@ final class ExecPicker {
         }
     }
 
+    /** Shows what {@code choices} says now in the list under {@code anchor}, if that is open. */
+    static void update(JButton anchor, Supplier<Choices> choices) {
+        ExecPicker it = open;
+        if (it != null && it.anchor == anchor && anchor.isShowing()) {
+            it.refill(choices.get());
+        }
+    }
+
+    private void refill(Choices choices) {
+        PickItem was = opened;
+        rows.forEach(HoverClickPoller::unregister);
+        rows.clear();
+        innerSide.removeAll();
+        opened = null;
+        window.setContentPane(content(choices));
+        PickItem again = was == null ? null : PickItem.find(shown, was.value());
+        if (again != null && !again.more().isEmpty()) {
+            showMore(again);
+        }
+        window.pack();
+        locate();
+        window.repaint();
+    }
+
+    private void locate() {
+        // A list that opens another beside it starts at the button, so that the first one never moves.
+        boolean centred = shown.stream().allMatch(i -> i.more().isEmpty());
+        window.setLocation(place(new Rectangle(anchor.getLocationOnScreen(), anchor.getSize()), largest(),
+                anchor.getGraphicsConfiguration().getBounds(), centred));
+    }
+
     private void show(Choices choices) {
         window = new JWindow(SwingUtilities.getWindowAncestor(anchor));
         window.setFocusableWindowState(false);
         window.setAlwaysOnTop(true);
         window.setContentPane(content(choices));
         window.pack();
-        Rectangle screen = anchor.getGraphicsConfiguration().getBounds();
-        // A list that opens another beside it starts at the button, so that the first one never moves.
-        boolean centred = shown.stream().allMatch(i -> i.more().isEmpty());
-        window.setLocation(place(new Rectangle(anchor.getLocationOnScreen(), anchor.getSize()), largest(), screen,
-                centred));
+        locate();
         window.setVisible(true);
         leaveTimer = new Timer(POLL_MS, e -> closeWhenLeft());
         leaveTimer.start();
@@ -153,11 +196,12 @@ final class ExecPicker {
         Dimension now = window.getPreferredSize();
         int width = now.width;
         int height = now.height;
+        int below = foot == null ? 0 : foot.getPreferredSize().height;
         for (PickItem item : shown) {
             if (!item.more().isEmpty()) {
                 Dimension d = columns(innerRows(item), false).getPreferredSize();
-                width = Math.max(width, now.width + d.width + 1);
-                height = Math.max(height, d.height + 2);
+                width = Math.max(width, outer.getPreferredSize().width + d.width + 3);
+                height = Math.max(height, d.height + below + 2);
             }
         }
         return new Dimension(width, height);
@@ -169,14 +213,6 @@ final class ExecPicker {
         all.setBackground(EdoUi.Internal.HIT_PLATE_BG);
         all.setBorder(BorderFactory.createLineBorder(EdoUi.User.MAIN_TEXT));
         innerSide.setBackground(EdoUi.Internal.HIT_PLATE_BG);
-        if (shown.isEmpty()) {
-            JLabel none = new JLabel(c.empty());
-            none.setFont(OverlayPreferences.getUiFont());
-            none.setForeground(EdoUi.User.MAIN_TEXT);
-            none.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
-            all.add(none);
-            return all;
-        }
         List<Row> list = new ArrayList<>();
         for (PickItem i : c.first()) {
             list.add(new Row(i, false));
@@ -184,9 +220,46 @@ final class ExecPicker {
         for (PickItem i : shown) {
             list.add(new Row(i, !i.more().isEmpty()));
         }
-        all.add(columns(list, true), BorderLayout.WEST);
+        if (shown.isEmpty()) {
+            list.add(new Row(new PickItem(c.empty(), null, List.of()), false));
+        }
+        outer = columns(list, true);
+        all.add(outer, BorderLayout.WEST);
         all.add(innerSide, BorderLayout.CENTER);
+        foot = foot(c);
+        if (foot != null) {
+            all.add(foot, BorderLayout.SOUTH);
+        }
         return all;
+    }
+
+    /** Below the rows: stations that cannot be shown at their body, and what the signs mean; null without any. */
+    private static JPanel foot(Choices c) {
+        Font font = OverlayPreferences.getUiFont();
+        List<JLabel> lines = new ArrayList<>();
+        if (c.stationsFailed()) {
+            lines.add(note("Stations unknown: no answer from EDSM"));
+        }
+        if (!c.unplaced().isEmpty()) {
+            lines.add(note("Planet not known:"));
+            for (Station s : c.unplaced().subList(0, Math.min(MAX_UNPLACED, c.unplaced().size()))) {
+                lines.add(note(StationMarks.named(List.of(s), font)));
+            }
+            if (c.unplaced().size() > MAX_UNPLACED) {
+                lines.add(note("+" + (c.unplaced().size() - MAX_UNPLACED)));
+            }
+        }
+        if (!c.unplaced().isEmpty() || c.items().stream().anyMatch(i -> !i.allStations().isEmpty())) {
+            lines.add(note(StationMarks.legend(font)));
+        }
+        if (lines.isEmpty()) {
+            return null;
+        }
+        JPanel p = new JPanel(new GridLayout(0, 1));
+        p.setBackground(EdoUi.Internal.HIT_PLATE_BG);
+        p.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, EdoUi.User.MAIN_TEXT));
+        lines.forEach(p::add);
+        return p;
     }
 
     private record Row(PickItem item, boolean opensMore) {
@@ -212,9 +285,27 @@ final class ExecPicker {
             for (Row row : list.subList(from, Math.min(list.size(), from + perColumn))) {
                 column.add(row.item().value() == null ? note(row.item().label()) : button(row, live));
             }
+            alignStations(buttonsIn(column));
             all.add(column);
         }
         return all;
+    }
+
+    /** Starts the stations of a column at one place, after the longest label that has any. */
+    private static void alignStations(List<JButton> column) {
+        List<JButton> with = column.stream().filter(b -> b.getIcon() instanceof StationMarks).toList();
+        int widest = with.stream().mapToInt(ExecPicker::labelWidth).max().orElse(0);
+        with.forEach(b -> b.setIconTextGap(widest - labelWidth(b) + 12));
+    }
+
+    private static int labelWidth(JButton b) {
+        return b.getFontMetrics(b.getFont()).stringWidth(b.getText());
+    }
+
+    private static JLabel note(Icon marks) {
+        JLabel l = note("");
+        l.setIcon(marks);
+        return l;
     }
 
     private static JLabel note(String text) {
@@ -238,9 +329,11 @@ final class ExecPicker {
         b.setHorizontalAlignment(SwingConstants.LEFT);
         b.setHorizontalTextPosition(SwingConstants.LEFT);
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        if (row.opensMore()) {
-            b.setIcon(new Arrow(false, font));
-        }
+        Arrow arrow = row.opensMore() ? new Arrow(false, font) : null;
+        // A planet's row stands for its moons as well; opening it names the stations of each.
+        List<Station> stations = row.opensMore() ? row.item().allStations() : row.item().stations();
+        b.setIcon(stations.isEmpty() ? arrow : row.opensMore() ? StationMarks.counted(stations, font, arrow)
+                : StationMarks.named(stations, font));
         if (!live) {
             return b;
         }
@@ -274,6 +367,7 @@ final class ExecPicker {
             rows.remove(old);
         }
         innerSide.removeAll();
+        opened = item;
         innerSide.setBorder(BorderFactory.createMatteBorder(0, 1, 0, 0, EdoUi.User.MAIN_TEXT));
         innerSide.add(columns(innerRows(item), true));
         if (window != null) {

@@ -34,6 +34,7 @@ public class SystemStationsResponse {
         private String name;
         private String type;
         private Double distanceToArrival;
+        private Body body;
         private String allegiance;
         private String government;
         private String economy;
@@ -55,6 +56,11 @@ public class SystemStationsResponse {
 
         public Double getDistanceToArrival() {
             return distanceToArrival;
+        }
+
+        /** What it orbits or stands on; null when EDSM does not know. */
+        public Body getBody() {
+            return body;
         }
 
         public String getAllegiance() {
@@ -79,6 +85,14 @@ public class SystemStationsResponse {
 
         public ControllingFaction getControllingFaction() {
             return controllingFaction;
+        }
+    }
+
+    public static class Body {
+        private String name;
+
+        public String getName() {
+            return name;
         }
     }
 

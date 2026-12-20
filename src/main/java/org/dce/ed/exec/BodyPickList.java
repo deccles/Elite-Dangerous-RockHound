@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.dce.ed.exec.SystemStations.Station;
 import org.dce.ed.state.BodyInfo;
 
 /** The stars, planets and moons of a system, as offered by the list beside a script's button. */
@@ -24,6 +25,16 @@ public final class BodyPickList {
     }
 
     public static List<PickItem> of(String system, Collection<BodyInfo> bodies) {
+        return of(system, bodies, List.of());
+    }
+
+    /** The stations whose body is not known, or not listed. */
+    static List<Station> unplaced(List<PickItem> list, List<Station> stations) {
+        return stations.stream().filter(s -> PickItem.find(list, s.body()) == null).toList();
+    }
+
+    /** As above, each body with its stations. */
+    public static List<PickItem> of(String system, Collection<BodyInfo> bodies, List<Station> stations) {
         List<Item> items = new ArrayList<>();
         Map<Integer, Item> byId = new HashMap<>();
         Map<String, Item> byLabel = new HashMap<>();
@@ -44,7 +55,7 @@ public final class BodyPickList {
             Item planet = planetOf(item, byId, byLabel);
             (planet == null ? top : planet.moons).add(item);
         }
-        return entries(top);
+        return entries(top, stations);
     }
 
     /** The planet that {@code item} is a moon of, when that planet is known too. */
@@ -65,12 +76,13 @@ public final class BodyPickList {
         return found;
     }
 
-    private static List<PickItem> entries(List<Item> items) {
+    private static List<PickItem> entries(List<Item> items, List<Station> stations) {
         // Names such as Earth and Mars say nothing about the order; the distance does.
         boolean named = items.stream().anyMatch(i -> !i.numbered);
         items.sort(named ? Comparator.comparingDouble(i -> i.body.getDistanceLs())
                 : (a, b) -> compareNames(a.label, b.label));
-        return items.stream().map(i -> new PickItem(i.label, i.name, entries(i.moons))).toList();
+        return items.stream().map(i -> new PickItem(i.label, i.name, entries(i.moons, stations),
+                stations.stream().filter(s -> s.body().equalsIgnoreCase(i.name)).toList())).toList();
     }
 
     /** A 2 before A 10. */

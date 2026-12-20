@@ -87,7 +87,7 @@ public final class ExecTabButtonStrip extends JPanel {
         Font uiFont = font != null ? font : OverlayPreferences.getUiFont();
         for (JButton button : actionButtons) {
             OverlayOutlineButtonStyle.applyPrimaryHitSafe(button, uiFont);
-            ExecOverlayButtonSupport.stylePicker(button, uiFont);
+            ExecOverlayButtonSupport.stylePicker(button);
         }
     }
 
@@ -101,7 +101,7 @@ public final class ExecTabButtonStrip extends JPanel {
                     passThroughEnabledSupplier);
             actionButtons.add(button);
             actionBindings.add(binding);
-            add(ExecOverlayButtonSupport.withPicker(button));
+            add(button);
         }
         refreshActionButtonAvailability();
         setVisible(!actionButtons.isEmpty());

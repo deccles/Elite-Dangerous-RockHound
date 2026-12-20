@@ -22,7 +22,6 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
-import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -312,9 +311,7 @@ public final class ControlPanelTabPanel extends JPanel {
             actionButtons.add(button);
             actionBindings.add(binding);
             ExecOverlayButtonSupport.addPicker(button, binding, triggerService, passThroughEnabledSupplier);
-            JComponent placed = ExecOverlayButtonSupport.withPicker(button);
-            placed.setMaximumSize(new Dimension(Integer.MAX_VALUE, height));
-            buttonPanel.add(placed);
+            buttonPanel.add(button);
             buttonPanel.add(Box.createVerticalStrut(6));
         }
 
@@ -425,7 +422,7 @@ public final class ControlPanelTabPanel extends JPanel {
         Font uiFont = OverlayPreferences.getUiFont();
         for (JButton button : actionButtons) {
             OverlayOutlineButtonStyle.applyPrimaryHitSafe(button, uiFont);
-            ExecOverlayButtonSupport.stylePicker(button, uiFont);
+            ExecOverlayButtonSupport.stylePicker(button);
         }
         refreshKillButtonState();
         revalidate();
@@ -440,7 +437,7 @@ public final class ControlPanelTabPanel extends JPanel {
         emptyLabel.setFont(font);
         for (JButton button : actionButtons) {
             OverlayOutlineButtonStyle.applyPrimaryHitSafe(button, font);
-            ExecOverlayButtonSupport.stylePicker(button, font);
+            ExecOverlayButtonSupport.stylePicker(button);
         }
         refreshKillButtonState();
         revalidate();

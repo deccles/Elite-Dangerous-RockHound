@@ -26,6 +26,7 @@ public final class ExecTriggerService {
     private final ExecBindingsStore store;
     private final CarrierFuelTracker fuelTracker = new CarrierFuelTracker();
     private final StoredShipsTracker storedShips = new StoredShipsTracker();
+    private final SystemStations systemStations = new SystemStations();
     private volatile Supplier<ExecBindingsConfig> configSupplier;
     private volatile Consumer<String> statusListener;
     private volatile Supplier<String> carrierSystemSupplier;
@@ -109,6 +110,10 @@ public final class ExecTriggerService {
     /** Live placeholder values for UI tooltips (no launch context). */
     public Map<String, String> resolvePlaceholdersForUi() {
         return ExecPlaceholderResolver.resolveAll(placeholderContext, null);
+    }
+
+    public SystemStations systemStations() {
+        return systemStations;
     }
 
     public StoredShipsTracker storedShips() {

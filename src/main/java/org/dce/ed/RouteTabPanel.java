@@ -1826,8 +1826,7 @@ public class RouteTabPanel extends JPanel {
 			return;
 		}
 		for (JButton button : execTabButtons) {
-			routeCopyStrip.remove(
-					ExecOverlayButtonSupport.pickerOf(button) != null ? button.getParent() : button);
+			routeCopyStrip.remove(button);
 		}
 		execTabButtons.clear();
 		execTabBindings.clear();
@@ -1837,7 +1836,7 @@ public class RouteTabPanel extends JPanel {
 		for (ExecBinding binding : bindings) {
 			JButton button = ExecOverlayButtonSupport.createActionButton(binding, execTriggerService,
 					passThroughEnabledSupplier);
-			routeCopyStrip.add(ExecOverlayButtonSupport.withPicker(button));
+			routeCopyStrip.add(button);
 			execTabButtons.add(button);
 			execTabBindings.add(binding);
 		}
@@ -4584,7 +4583,7 @@ public class RouteTabPanel extends JPanel {
 		for (JButton execButton : execTabButtons) {
 			if (execButton != null) {
 				styleCopyNextDestinationButton(execButton, uiFont);
-				ExecOverlayButtonSupport.stylePicker(execButton, uiFont);
+				ExecOverlayButtonSupport.stylePicker(execButton);
 			}
 		}
 		repaint();

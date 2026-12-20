@@ -75,23 +75,38 @@ class ExecOverlayButtonSupportTest {
     }
 
     @Test
-    void onlyScriptsThatPickGetAnArrow_andTheBodyIsOptional() {
+    void onlyScriptsThatPickOpenAList_andTheBodyIsOptional() {
         ExecTriggerService service = new ExecTriggerService();
         JButton plain = new JButton("Run");
+        plain.addActionListener(e -> { });
         ExecOverlayButtonSupport.addPicker(plain, withArgs("--play x $SYSTEM_NAME"), service, () -> false);
-        assertNull(ExecOverlayButtonSupport.pickerOf(plain));
-        assertEquals(plain, ExecOverlayButtonSupport.withPicker(plain));
+        assertNull(plain.getIcon());
+        assertEquals(1, plain.getActionListeners().length);
 
         JButton fetch = new JButton("Fetch");
+        fetch.addActionListener(e -> { throw new AssertionError("ran before anything was picked"); });
         ExecBinding binding = withArgs("--play jump $SYSTEM_NAME $PICK_BODY");
         ExecOverlayButtonSupport.addPicker(fetch, binding, service, () -> false);
-        JButton arrow = ExecOverlayButtonSupport.pickerOf(fetch);
-        assertEquals(List.of(fetch, arrow), List.of(ExecOverlayButtonSupport.withPicker(fetch).getComponents()));
-        assertEquals(0, fetch.getActionListeners().length); // what the button itself does is left alone
+        assertTrue(fetch.getIcon() instanceof ExecPicker.Arrow);
+        fetch.doClick(); // opens the list (not on screen in a test) instead of running the script
         ExecOverlayButtonSupport.applyRequiredPlaceholderAvailability(fetch, binding, Map.of("SYSTEM_NAME", "Sol"));
-        assertTrue(fetch.isEnabled() && arrow.isEnabled());
+        assertTrue(fetch.isEnabled());
         ExecOverlayButtonSupport.applyRequiredPlaceholderAvailability(fetch, binding, Map.of());
-        assertFalse(fetch.isEnabled() || arrow.isEnabled());
+        assertFalse(fetch.isEnabled());
+    }
+
+    @Test
+    void withoutKnownBodies_theScriptCanStillBeRunWithoutOne() {
+        ExecTriggerService service = new ExecTriggerService();
+        service.setPlaceholderContext(new org.dce.ed.exec.placeholder.ExecPlaceholderContext());
+        ExecPicker.Choices none = ExecOverlayButtonSupport.bodyChoices(service);
+        assertEquals(List.of("No planet"), none.first().stream().map(PickItem::label).toList());
+        List<String> picked = new java.util.ArrayList<>();
+        javax.swing.JPanel list = new ExecPicker(new JButton(), picked::add, () -> false).content(none);
+        List<JButton> rows = ExecPicker.buttonsIn(list);
+        assertEquals(1, rows.size());
+        rows.get(0).doClick();
+        assertEquals(List.of("Unknown"), picked);
     }
 
     @Test
@@ -101,7 +116,6 @@ class ExecOverlayButtonSupportTest {
         button.addActionListener(e -> { throw new AssertionError("ran without a ship"); });
         ExecBinding binding = withArgs("--play switch-ship $PICK_SHIP");
         ExecOverlayButtonSupport.addPicker(button, binding, service, () -> false);
-        assertNull(ExecOverlayButtonSupport.pickerOf(button)); // the arrow is in the button, not a second one
         assertTrue(button.getIcon() instanceof ExecPicker.Arrow);
         ExecOverlayButtonSupport.refreshRequiredPlaceholderAvailability(List.of(button), List.of(binding), service);
         assertFalse(button.isEnabled());
