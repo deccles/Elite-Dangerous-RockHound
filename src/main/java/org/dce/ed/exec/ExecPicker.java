@@ -265,7 +265,9 @@ final class ExecPicker {
         }
         JPanel p = new JPanel(new GridLayout(0, 1));
         p.setBackground(EdoUi.Internal.HIT_PLATE_BG);
-        p.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, EdoUi.User.MAIN_TEXT));
+        p.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, EdoUi.User.MAIN_TEXT),
+                BorderFactory.createEmptyBorder(4, 0, 0, 0)));
         lines.forEach(p::add);
         return p;
     }
