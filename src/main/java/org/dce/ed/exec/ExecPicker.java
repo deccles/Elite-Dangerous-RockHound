@@ -240,13 +240,21 @@ final class ExecPicker {
         if (c.stationsFailed()) {
             lines.add(note("Stations unknown: no answer from EDSM"));
         }
-        if (!c.unplaced().isEmpty()) {
+        List<Station> unknown = new ArrayList<>();
+        for (Station s : c.unplaced()) {
+            if (s.maybe().isEmpty()) {
+                unknown.add(s);
+            } else {
+                lines.add(note(StationMarks.maybe(s, font)));
+            }
+        }
+        if (!unknown.isEmpty()) {
             lines.add(note("Planet not known:"));
-            for (Station s : c.unplaced().subList(0, Math.min(MAX_UNPLACED, c.unplaced().size()))) {
+            for (Station s : unknown.subList(0, Math.min(MAX_UNPLACED, unknown.size()))) {
                 lines.add(note(StationMarks.named(List.of(s), font)));
             }
-            if (c.unplaced().size() > MAX_UNPLACED) {
-                lines.add(note("+" + (c.unplaced().size() - MAX_UNPLACED)));
+            if (unknown.size() > MAX_UNPLACED) {
+                lines.add(note("+" + (unknown.size() - MAX_UNPLACED)));
             }
         }
         if (!c.unplaced().isEmpty() || c.items().stream().anyMatch(i -> !i.allStations().isEmpty())) {

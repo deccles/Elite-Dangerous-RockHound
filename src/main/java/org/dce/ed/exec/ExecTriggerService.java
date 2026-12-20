@@ -27,6 +27,7 @@ public final class ExecTriggerService {
     private final CarrierFuelTracker fuelTracker = new CarrierFuelTracker();
     private final StoredShipsTracker storedShips = new StoredShipsTracker();
     private final SystemStations systemStations = new SystemStations();
+    private final StationSignals stationSignals = new StationSignals();
     private final BookedCarrierJump bookedJump = new BookedCarrierJump();
     private volatile Supplier<ExecBindingsConfig> configSupplier;
     private volatile Consumer<String> statusListener;
@@ -117,6 +118,10 @@ public final class ExecTriggerService {
         return systemStations;
     }
 
+    StationSignals stationSignals() {
+        return stationSignals;
+    }
+
     public BookedCarrierJump bookedJump() {
         return bookedJump;
     }
@@ -145,9 +150,9 @@ public final class ExecTriggerService {
         return fuelTracker;
     }
 
-    /** Loads the carrier's fuel level (owned carrier when known) and where the ships are from recent journals. */
+    /** Loads the carrier's fuel level (owned carrier when known) where the ships are, and the stations in orbit, from recent journals. */
     public void bootstrapFuelFromJournal(OwnedFleetCarrierTracker ownedTracker) {
-        CarrierFuelJournalBootstrap.replayInto(fuelTracker, storedShips, ownedTracker);
+        CarrierFuelJournalBootstrap.replayInto(fuelTracker, storedShips, stationSignals, ownedTracker);
     }
 
     public ExecBindingsStore store() {
@@ -238,6 +243,7 @@ public final class ExecTriggerService {
         }
         if (event.getRawJson() != null) {
             storedShips.observe(event.getRawJson());
+            stationSignals.observe(event.getRawJson());
             bookedJump.observe(event.getRawJson(), ownedTracker != null ? ownedTracker.getOwnedCarrierId() : 0L,
                     java.time.Instant.now());
             fuelTracker.estimator().observe(event.getRawJson(),

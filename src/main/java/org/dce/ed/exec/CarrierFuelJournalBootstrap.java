@@ -24,7 +24,7 @@ public final class CarrierFuelJournalBootstrap {
     private CarrierFuelJournalBootstrap() {
     }
 
-    static void replayInto(CarrierFuelTracker fuelTracker, StoredShipsTracker ships,
+    static void replayInto(CarrierFuelTracker fuelTracker, StoredShipsTracker ships, StationSignals stations,
             OwnedFleetCarrierTracker ownedTracker) {
         if (fuelTracker == null) {
             return;
@@ -34,17 +34,17 @@ public final class CarrierFuelJournalBootstrap {
             if (journalDir == null || !java.nio.file.Files.isDirectory(journalDir)) {
                 return;
             }
-            replayInto(fuelTracker, ships, ownedTracker, journalDir);
+            replayInto(fuelTracker, ships, stations, ownedTracker, journalDir);
         } catch (Exception ignored) {
         }
     }
 
     public static void replayInto(CarrierFuelTracker fuelTracker, OwnedFleetCarrierTracker ownedTracker,
             Path journalDir) throws IOException {
-        replayInto(fuelTracker, new StoredShipsTracker(), ownedTracker, journalDir);
+        replayInto(fuelTracker, new StoredShipsTracker(), new StationSignals(), ownedTracker, journalDir);
     }
 
-    private static void replayInto(CarrierFuelTracker fuelTracker, StoredShipsTracker ships,
+    private static void replayInto(CarrierFuelTracker fuelTracker, StoredShipsTracker ships, StationSignals stations,
             OwnedFleetCarrierTracker ownedTracker,
             Path journalDir) throws IOException {
         if (fuelTracker == null || journalDir == null) {
@@ -60,6 +60,7 @@ public final class CarrierFuelJournalBootstrap {
                 continue;
             }
             ships.observe(raw);
+            stations.observe(raw);
             fuelTracker.estimator().observe(raw, ownedId);
             if (event.getType() != EliteEventType.CARRIER_STATS) {
                 continue;

@@ -21,11 +21,64 @@ public final class BodyPickList {
             Pattern.compile("\\bBelt\\b|\\bRing$", Pattern.CASE_INSENSITIVE);
     private static final Pattern PART = Pattern.compile("\\d+|\\D+");
 
+    /** A station is this close to its body in distance from the star: bodies move between the two being measured. */
+    private static final double NEAR_LS = 1;
+    private static final double NEAR_PART = 0.005;
+
     private BodyPickList() {
     }
 
     public static List<PickItem> of(String system, Collection<BodyInfo> bodies) {
         return of(system, bodies, List.of());
+    }
+
+    /**
+     * The stations, those without a body put at the only one as far from the star as they are. Where more are, such
+     * as a planet and its moon, the station only tells which: the distance cannot.
+     */
+    static List<Station> place(String system, Collection<BodyInfo> bodies, List<Station> stations) {
+        if (stations.stream().allMatch(s -> !s.body().isEmpty())) {
+            return stations;
+        }
+        List<PickItem> list = of(system, bodies);
+        Map<String, Double> distances = new HashMap<>();
+        for (BodyInfo b : bodies) {
+            // An unknown distance is NaN or 0; only a star can be at 0.
+            if (b != null && b.getBodyName() != null && (b.getDistanceLs() > 0 || b.getDistanceLs() == 0
+                    && b.getStarType() != null && !b.getStarType().isBlank())) {
+                distances.putIfAbsent(b.getBodyName().trim().toLowerCase(Locale.ROOT), b.getDistanceLs());
+            }
+        }
+        return stations.stream().map(s -> s.body().isEmpty() ? place(s, list, distances) : s).toList();
+    }
+
+    private static Station place(Station s, List<PickItem> list, Map<String, Double> distances) {
+        if (s.distanceLs() == null) {
+            return s;
+        }
+        double near = Math.max(NEAR_LS, s.distanceLs() * NEAR_PART);
+        List<PickItem> at = new ArrayList<>();
+        PickItem planet = null;
+        int planets = 0;
+        for (PickItem top : list) {
+            List<PickItem> here = new ArrayList<>(List.of(top));
+            here.addAll(top.more());
+            here.removeIf(i -> {
+                Double d = distances.get(i.value().toLowerCase(Locale.ROOT));
+                return d == null || Math.abs(d - s.distanceLs()) > near;
+            });
+            if (!here.isEmpty()) {
+                at.addAll(here);
+                planet = top;
+                planets++;
+            }
+        }
+        return switch (at.size()) {
+            case 0 -> s;
+            case 1 -> s.at(at.get(0).value());
+            case 2 -> s.maybeAt(at.get(0).label() + " or " + at.get(1).label());
+            default -> planets == 1 ? s.maybeAt(planet.label() + " or its moons") : s;
+        };
     }
 
     /** The stations whose body is not known, or not listed. */

@@ -18,10 +18,24 @@ import org.dce.ed.util.EdsmClient;
 public final class SystemStations {
 
     /**
-     * @param ground on a planet or moon rather than in orbit
-     * @param body   full name of what it orbits or stands on, or "" when that is not known
+     * @param ground     on a planet or moon rather than in orbit
+     * @param body       full name of what it orbits or stands on, or "" when that is not known
+     * @param distanceLs from the main star, or null
+     * @param maybe      the bodies it can be at, to be shown, when {@code body} is not known; else ""
      */
-    public record Station(String name, boolean ground, String body) {
+    public record Station(String name, boolean ground, String body, Double distanceLs, String maybe) {
+
+        public Station(String name, boolean ground, String body) {
+            this(name, ground, body, null, "");
+        }
+
+        Station at(String where) {
+            return new Station(name, ground, where, distanceLs, "");
+        }
+
+        Station maybeAt(String labels) {
+            return new Station(name, ground, body, distanceLs, labels);
+        }
     }
 
     /** @param failed EDSM did not answer, so there may be stations */
@@ -110,7 +124,7 @@ public final class SystemStations {
                 continue;
             }
             String body = s.getBody() == null || s.getBody().getName() == null ? "" : s.getBody().getName().trim();
-            out.add(new Station(name, ground, body));
+            out.add(new Station(name, ground, body, s.getDistanceToArrival(), ""));
         }
         return List.copyOf(out);
     }

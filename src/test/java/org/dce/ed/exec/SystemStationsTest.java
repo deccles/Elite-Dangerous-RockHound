@@ -68,6 +68,54 @@ class SystemStationsTest {
                 StationMarks.named(planet.more().get(0).stations(), font).parts());
     }
 
+    private static BodyInfo body(int id, String name, double distance) {
+        BodyInfo b = body(id, name);
+        b.setDistanceLs(distance);
+        if (name.length() == 1) {
+            b.setStarType("K");
+        }
+        return b;
+    }
+
+    private static Station far(String name, Double distance) {
+        return new Station(name, false, "", distance, "");
+    }
+
+    @Test
+    void aStationWithoutABody_isPutAtTheOnlyOneAsFarFromTheStar() {
+        List<BodyInfo> bodies = List.of(body(1, "A", 0), body(2, "A 1", 22.7), body(3, "A 4", 118.45),
+                body(4, "A 4 a", 118.2), body(5, "A 6", 389.7), body(6, "A 7", 388.8), body(7, "A 8", 680),
+                body(8, "A 9", 1942.2), body(9, "A 9 a", 1942.9), body(10, "A 9 b", 1942.9), body(11, "A 2", 0),
+                body(12, "B", Double.NaN), body(13, "A 3", Double.NaN));
+        List<Station> placed = BodyPickList.place(S, bodies, List.of(
+                far("L'Herbier Sanctuary", 680.011186), far("Anthony City", 118.516417), far("Between", 389.2),
+                far("Outer", 1942.0), far("Nowhere", 250.0), far("No distance", null), far("By the star", 0.4),
+                new Station("Known", true, S + " A 1", 680.0, "")));
+
+        assertEquals(List.of(S + " A 8", "", "", "", "", "", S + " A", S + " A 1"),
+                placed.stream().map(Station::body).toList());
+        assertEquals(List.of("", "A 4 or A 4 a", "A 6 or A 7", "A 9 or its moons", "", "", "", ""),
+                placed.stream().map(Station::maybe).toList());
+        assertEquals(List.of(new StationMarks.Part(false, "Anthony City: A 4 or A 4 a")),
+                StationMarks.maybe(placed.get(1), new Font(Font.DIALOG, Font.PLAIN, 14)).parts());
+    }
+
+    @Test
+    void theJournalKnowsBetterThanEdsm_whatIsInOrbit() {
+        StationSignals signals = new StationSignals();
+        for (String line : List.of(
+                "{'event':'FSSSignalDiscovered','SystemAddress':8599363360818,'SignalName':'Anthony City','SignalType':'Outpost'}",
+                "{'event':'FSSSignalDiscovered','SystemAddress':8599363360818,'SignalName':'A Depot','SignalType':'Installation'}",
+                "{'event':'FSSSignalDiscovered','SystemAddress':8599363360818}", "{'event':'Docked'}", "{}")) {
+            signals.observe(new Gson().fromJson(line, com.google.gson.JsonObject.class));
+        }
+        List<Station> edsm = List.of(new Station("Anthony City", true, "", 118.5, ""), new Station("A Depot", true, ""),
+                new Station("Etienam Anchor", true, S + " A 4 a"));
+        assertEquals(List.of(false, true, true),
+                signals.corrected(8599363360818L, edsm).stream().map(Station::ground).toList());
+        assertEquals(edsm, signals.corrected(5L, edsm)); // the same name in another system
+    }
+
     @Test
     void aSystemUnknownToEdsm_hasNoStations() {
         assertEquals(List.of(), SystemStations.of(new Gson().fromJson("{}", SystemStationsResponse.class)));
