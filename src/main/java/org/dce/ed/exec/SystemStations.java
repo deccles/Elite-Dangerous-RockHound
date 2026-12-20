@@ -22,19 +22,30 @@ public final class SystemStations {
      * @param body       full name of what it orbits or stands on, or "" when that is not known
      * @param distanceLs from the main star, or null
      * @param maybe      the bodies it can be at, to be shown, when {@code body} is not known; else ""
+     * @param near       full names of the planets that those are or circle
      */
-    public record Station(String name, boolean ground, String body, Double distanceLs, String maybe) {
+    public record Station(String name, boolean ground, String body, Double distanceLs, String maybe,
+            List<String> near) {
 
         public Station(String name, boolean ground, String body) {
-            this(name, ground, body, null, "");
+            this(name, ground, body, null);
+        }
+
+        Station(String name, boolean ground, String body, Double distanceLs) {
+            this(name, ground, body, distanceLs, "", List.of());
         }
 
         Station at(String where) {
-            return new Station(name, ground, where, distanceLs, "");
+            return new Station(name, ground, where, distanceLs);
         }
 
-        Station maybeAt(String labels) {
-            return new Station(name, ground, body, distanceLs, labels);
+        Station maybeAt(String labels, List<String> planets) {
+            return new Station(name, ground, body, distanceLs, labels, planets);
+        }
+
+        /** For RoboHound's fleet-carrier-jump: the planets to look around, and the station to find there. */
+        String toFind() {
+            return String.join(" / ", near) + " / " + name;
         }
     }
 
@@ -124,7 +135,7 @@ public final class SystemStations {
                 continue;
             }
             String body = s.getBody() == null || s.getBody().getName() == null ? "" : s.getBody().getName().trim();
-            out.add(new Station(name, ground, body, s.getDistanceToArrival(), ""));
+            out.add(new Station(name, ground, body, s.getDistanceToArrival()));
         }
         return List.copyOf(out);
     }

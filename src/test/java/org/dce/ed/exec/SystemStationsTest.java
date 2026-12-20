@@ -78,7 +78,7 @@ class SystemStationsTest {
     }
 
     private static Station far(String name, Double distance) {
-        return new Station(name, false, "", distance, "");
+        return new Station(name, false, "", distance);
     }
 
     @Test
@@ -90,14 +90,24 @@ class SystemStationsTest {
         List<Station> placed = BodyPickList.place(S, bodies, List.of(
                 far("L'Herbier Sanctuary", 680.011186), far("Anthony City", 118.516417), far("Between", 389.2),
                 far("Outer", 1942.0), far("Nowhere", 250.0), far("No distance", null), far("By the star", 0.4),
-                new Station("Known", true, S + " A 1", 680.0, "")));
+                new Station("Known", true, S + " A 1", 680.0)));
 
         assertEquals(List.of(S + " A 8", "", "", "", "", "", S + " A", S + " A 1"),
                 placed.stream().map(Station::body).toList());
         assertEquals(List.of("", "A 4 or A 4 a", "A 6 or A 7", "A 9 or its moons", "", "", "", ""),
                 placed.stream().map(Station::maybe).toList());
-        assertEquals(List.of(new StationMarks.Part(false, "Anthony City: A 4 or A 4 a")),
-                StationMarks.maybe(placed.get(1), new Font(Font.DIALOG, Font.PLAIN, 14)).parts());
+
+        List<PickItem> list = BodyPickList.of(S, bodies, placed);
+        PickItem planet = PickItem.find(list, S + " A 4");
+        assertEquals(List.of("A 4 a", "A 4 or A 4 a"), planet.more().stream().map(PickItem::label).toList());
+        assertEquals(S + " A 4 / Anthony City", planet.more().get(1).value());
+        assertEquals(List.of("Anthony City"), planet.allStations().stream().map(Station::name).toList());
+        // It can be at either of two planets, so it is listed below both.
+        for (String p : List.of(" A 6", " A 7")) {
+            assertEquals(S + " A 6 / " + S + " A 7 / Between", PickItem.find(list, S + p).more().get(0).value());
+        }
+        assertEquals(List.of("Nowhere", "No distance"),
+                BodyPickList.unplaced(list, placed).stream().map(Station::name).toList());
     }
 
     @Test
@@ -109,7 +119,7 @@ class SystemStationsTest {
                 "{'event':'FSSSignalDiscovered','SystemAddress':8599363360818}", "{'event':'Docked'}", "{}")) {
             signals.observe(new Gson().fromJson(line, com.google.gson.JsonObject.class));
         }
-        List<Station> edsm = List.of(new Station("Anthony City", true, "", 118.5, ""), new Station("A Depot", true, ""),
+        List<Station> edsm = List.of(new Station("Anthony City", true, "", 118.5), new Station("A Depot", true, ""),
                 new Station("Etienam Anchor", true, S + " A 4 a"));
         assertEquals(List.of(false, true, true),
                 signals.corrected(8599363360818L, edsm).stream().map(Station::ground).toList());

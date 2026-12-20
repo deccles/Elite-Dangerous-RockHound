@@ -55,11 +55,6 @@ final class StationMarks implements Icon {
         return new StationMarks(parts, font, null);
     }
 
-    /** One station and the bodies it can be at. */
-    static StationMarks maybe(Station s, Font font) {
-        return new StationMarks(List.of(new Part(s.ground(), s.name() + ": " + s.maybe())), font, null);
-    }
-
     /** Only how many there are of each kind. */
     static StationMarks counted(List<Station> stations, Font font, Icon after) {
         List<Part> parts = new ArrayList<>();

@@ -37,7 +37,7 @@ final class StationSignals {
     List<Station> corrected(long systemAddress, List<Station> stations) {
         Set<String> names = inOrbit.getOrDefault(systemAddress, Set.of());
         return stations.stream().map(s -> s.ground() && names.contains(key(s.name()))
-                ? new Station(s.name(), false, s.body(), s.distanceLs(), s.maybe()) : s).toList();
+                ? new Station(s.name(), false, s.body(), s.distanceLs(), s.maybe(), s.near()) : s).toList();
     }
 
     private static String key(String name) {

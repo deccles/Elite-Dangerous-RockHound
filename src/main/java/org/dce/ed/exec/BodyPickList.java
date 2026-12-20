@@ -58,8 +58,8 @@ public final class BodyPickList {
         }
         double near = Math.max(NEAR_LS, s.distanceLs() * NEAR_PART);
         List<PickItem> at = new ArrayList<>();
-        PickItem planet = null;
-        int planets = 0;
+        List<String> planets = new ArrayList<>();
+        String planet = "";
         for (PickItem top : list) {
             List<PickItem> here = new ArrayList<>(List.of(top));
             here.addAll(top.more());
@@ -69,24 +69,24 @@ public final class BodyPickList {
             });
             if (!here.isEmpty()) {
                 at.addAll(here);
-                planet = top;
-                planets++;
+                planet = top.label();
+                planets.add(top.value());
             }
         }
         return switch (at.size()) {
             case 0 -> s;
             case 1 -> s.at(at.get(0).value());
-            case 2 -> s.maybeAt(at.get(0).label() + " or " + at.get(1).label());
-            default -> planets == 1 ? s.maybeAt(planet.label() + " or its moons") : s;
+            case 2 -> s.maybeAt(at.get(0).label() + " or " + at.get(1).label(), planets);
+            default -> planets.size() == 1 ? s.maybeAt(planet + " or its moons", planets) : s;
         };
     }
 
     /** The stations whose body is not known, or not listed. */
     static List<Station> unplaced(List<PickItem> list, List<Station> stations) {
-        return stations.stream().filter(s -> PickItem.find(list, s.body()) == null).toList();
+        return stations.stream().filter(s -> s.near().isEmpty() && PickItem.find(list, s.body()) == null).toList();
     }
 
-    /** As above, each body with its stations. */
+    /** As above, each body with its stations; below a planet's moons the stations that can be at one or another. */
     public static List<PickItem> of(String system, Collection<BodyInfo> bodies, List<Station> stations) {
         List<Item> items = new ArrayList<>();
         Map<Integer, Item> byId = new HashMap<>();
@@ -134,8 +134,13 @@ public final class BodyPickList {
         boolean named = items.stream().anyMatch(i -> !i.numbered);
         items.sort(named ? Comparator.comparingDouble(i -> i.body.getDistanceLs())
                 : (a, b) -> compareNames(a.label, b.label));
-        return items.stream().map(i -> new PickItem(i.label, i.name, entries(i.moons, stations),
-                stations.stream().filter(s -> s.body().equalsIgnoreCase(i.name)).toList())).toList();
+        return items.stream().map(i -> {
+            List<PickItem> more = new ArrayList<>(entries(i.moons, stations));
+            stations.stream().filter(s -> s.near().contains(i.name))
+                    .forEach(s -> more.add(new PickItem(s.maybe(), s.toFind(), List.of(), List.of(s))));
+            return new PickItem(i.label, i.name, List.copyOf(more),
+                    stations.stream().filter(s -> s.body().equalsIgnoreCase(i.name)).toList());
+        }).toList();
     }
 
     /** A 2 before A 10. */
