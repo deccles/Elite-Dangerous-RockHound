@@ -102,12 +102,16 @@ public final class ExecOverlayButtonSupport {
             return;
         }
         String bindingId = binding.getId();
+        boolean list = button.getClientProperty(OPENS_LIST_KEY) != null;
         for (ActionListener usual : button.getActionListeners()) {
             button.removeActionListener(usual);
             button.addActionListener(e -> {
                 // What the button says is what it does, also when the jump is booked or leaves in this moment.
-                if (button.getClientProperty(CANCELS_KEY) == null) {
-                    usual.actionPerformed(e);
+                if (button.getClientProperty(CANCELS_KEY) == null && list) {
+                    usual.actionPerformed(e); // the list asks once a row is picked
+                } else if (button.getClientProperty(CANCELS_KEY) == null) {
+                    ExecPicker.confirm(button, jumpQuestion(destination(binding, triggerService)), "Jump",
+                            () -> usual.actionPerformed(e), passThroughEnabledSupplier);
                 } else if (button.isEnabled()) {
                     button.setEnabled(false);
                     triggerService.setStatusListener(ExecOverlayButtonSupport::publishExecStatus);
@@ -115,6 +119,36 @@ public final class ExecOverlayButtonSupport {
                 }
             });
         }
+    }
+
+    /** The question asked before a carrier jump is booked. */
+    static String jumpQuestion(String where) {
+        return where == null || where.isBlank() ? "Jump the carrier?" : "Jump the carrier to " + where + "?";
+    }
+
+    /** What a row of the list of bodies stands for, for the question. */
+    static String destination(PickItem row, String system) {
+        if (ExecPlaceholderResolver.UNKNOWN.equals(row.value())) {
+            return system == null || system.isBlank() ? null : system;
+        }
+        String label = row.label().replaceFirst("^(Target|Nearest): ", "");
+        // A station that can be at one body or another is the destination itself.
+        return row.stations().size() == 1 && label.contains(" or ") ? row.stations().get(0).name() + " (" + label + ")"
+                : label;
+    }
+
+    /** The values of the placeholders that the button's script is given, for the question. */
+    private static String destination(ExecBinding binding, ExecTriggerService triggerService) {
+        StringJoiner out = new StringJoiner(", ");
+        for (String token : ExecArgsTokenizer.tokenize(binding.getProgramArgs())) {
+            ExecPlaceholderId.fromToken(token).ifPresent(id -> {
+                String v = ExecPlaceholderResolver.resolveOne(triggerService.placeholderContext(), null, id);
+                if (v != null && !v.isBlank() && !ExecPlaceholderResolver.UNKNOWN.equalsIgnoreCase(v.trim())) {
+                    out.add(v.trim());
+                }
+            });
+        }
+        return out.toString();
     }
 
     private static final String CANCELS_KEY = "edo.execCancels";
@@ -187,7 +221,10 @@ public final class ExecOverlayButtonSupport {
         }, picked -> {
             triggerService.setStatusListener(ExecOverlayButtonSupport::publishExecStatus);
             triggerService.runBindingNowById(bindingId, picked);
-        }, passThroughEnabledSupplier));
+        }, passThroughEnabledSupplier, !BookedCarrierJump.books(binding) ? null : row -> {
+            SystemState system = triggerService.placeholderContext().systemState();
+            return jumpQuestion(destination(row, system == null ? null : system.getSystemName()));
+        }));
         stylePicker(button);
         fit(button); // the V needs room too
     }

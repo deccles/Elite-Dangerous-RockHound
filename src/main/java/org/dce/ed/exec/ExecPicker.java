@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import javax.swing.BorderFactory;
@@ -65,12 +66,18 @@ final class ExecPicker {
     private static final int POLL_MS = 100;
     private static final int MAX_ROWS = 16;
     private static final int MAX_UNPLACED = 6;
+    /** Set on a button of the question once the pointer has been off it: it may have opened under the pointer. */
+    private static final String ARMED = "edo.execPickerArmed";
 
     private static ExecPicker open;
 
     private final JButton anchor;
     private final Consumer<String> onPick;
     private final BooleanSupplier hoverEnabled;
+    /** What to ask before a row's value is passed on, or null to ask nothing. */
+    private final Function<PickItem, String> question;
+    private final JPanel holder = new JPanel(new BorderLayout());
+    private final List<JButton> answers = new ArrayList<>();
     private final List<JButton> rows = new ArrayList<>();
     private final JPanel innerSide = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
     private List<PickItem> shown = List.of();
@@ -83,14 +90,27 @@ final class ExecPicker {
     private long outsideSince = -1L;
 
     ExecPicker(JButton anchor, Consumer<String> onPick, BooleanSupplier hoverEnabled) {
+        this(anchor, onPick, hoverEnabled, null);
+    }
+
+    ExecPicker(JButton anchor, Consumer<String> onPick, BooleanSupplier hoverEnabled,
+            Function<PickItem, String> question) {
         this.anchor = anchor;
         this.onPick = onPick;
         this.hoverEnabled = hoverEnabled;
+        this.question = question;
+        holder.setBackground(EdoUi.Internal.HIT_PLATE_BG);
     }
 
     /** Opens the list under {@code anchor}, or closes it when it is open there. */
     static void toggle(JButton anchor, Supplier<Choices> choices, Consumer<String> onPick,
             BooleanSupplier hoverEnabled) {
+        toggle(anchor, choices, onPick, hoverEnabled, null);
+    }
+
+    /** As above; {@code question} is asked before a pick is passed on, when it gives one. */
+    static void toggle(JButton anchor, Supplier<Choices> choices, Consumer<String> onPick,
+            BooleanSupplier hoverEnabled, Function<PickItem, String> question) {
         ExecPicker was = open;
         if (was != null) {
             was.close();
@@ -99,15 +119,26 @@ final class ExecPicker {
             }
         }
         if (anchor.isShowing()) {
-            open = new ExecPicker(anchor, onPick, hoverEnabled);
-            open.show(choices.get());
+            open = new ExecPicker(anchor, onPick, hoverEnabled, question);
+            open.show(open.content(choices.get()));
+        }
+    }
+
+    /** Asks {@code text} under {@code anchor}; {@code yes} runs only when the answer is {@code yesLabel}. */
+    static void confirm(JButton anchor, String text, String yesLabel, Runnable yes, BooleanSupplier hoverEnabled) {
+        if (open != null) {
+            open.close();
+        }
+        if (anchor.isShowing()) {
+            open = new ExecPicker(anchor, v -> yes.run(), hoverEnabled);
+            open.show(open.ask(text, yesLabel, null));
         }
     }
 
     /** Shows what {@code choices} says now in the list under {@code anchor}, if that is open. */
     static void update(JButton anchor, Supplier<Choices> choices) {
         ExecPicker it = open;
-        if (it != null && it.anchor == anchor && anchor.isShowing()) {
+        if (it != null && it.anchor == anchor && anchor.isShowing() && it.answers.isEmpty()) {
             it.refill(choices.get());
         }
     }
@@ -135,11 +166,11 @@ final class ExecPicker {
                 anchor.getGraphicsConfiguration().getBounds(), centred));
     }
 
-    private void show(Choices choices) {
+    private void show(JPanel content) {
         window = new JWindow(SwingUtilities.getWindowAncestor(anchor));
         window.setFocusableWindowState(false);
         window.setAlwaysOnTop(true);
-        window.setContentPane(content(choices));
+        window.setContentPane(content);
         window.pack();
         locate();
         window.setVisible(true);
@@ -182,6 +213,11 @@ final class ExecPicker {
         Point p = pointer == null ? null : pointer.getLocation();
         boolean inside = p != null && (window.getBounds().contains(p)
                 || ExecOverlayButtonSupport.containsScreenPoint(anchor, p));
+        for (JButton b : answers) {
+            if (p != null && !ExecOverlayButtonSupport.containsScreenPoint(b, p)) {
+                b.putClientProperty(ARMED, Boolean.TRUE);
+            }
+        }
         long now = System.currentTimeMillis();
         if (inside) {
             outsideSince = -1L;
@@ -207,7 +243,65 @@ final class ExecPicker {
         return new Dimension(width, height);
     }
 
+    /** In place of the rows: {@code text}, and the buttons {@code yesLabel} and Back. */
+    JPanel ask(String text, String yesLabel, String value) {
+        rows.forEach(HoverClickPoller::unregister);
+        rows.clear();
+        innerSide.removeAll();
+        opened = null;
+        shown = List.of();
+        JPanel all = new JPanel(new BorderLayout());
+        all.setBackground(EdoUi.Internal.HIT_PLATE_BG);
+        all.setBorder(BorderFactory.createLineBorder(EdoUi.User.MAIN_TEXT));
+        JLabel q = note(text);
+        q.setForeground(EdoUi.User.MAIN_TEXT);
+        q.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
+        all.add(q, BorderLayout.NORTH);
+        JPanel buttons = new JPanel(new GridLayout(1, 2));
+        buttons.setBackground(EdoUi.Internal.HIT_PLATE_BG);
+        buttons.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, EdoUi.User.MAIN_TEXT));
+        buttons.add(answer(yesLabel, () -> {
+            close();
+            onPick.accept(value);
+        }));
+        buttons.add(answer("Back", this::close));
+        all.add(buttons, BorderLayout.CENTER);
+        holder.removeAll();
+        holder.add(all, BorderLayout.CENTER);
+        if (window != null) {
+            window.pack();
+            locate();
+            window.repaint();
+        }
+        return holder;
+    }
+
+    private JButton answer(String label, Runnable action) {
+        JButton b = new JButton(label);
+        b.setFont(OverlayPreferences.getUiFont());
+        b.setForeground(EdoUi.User.MAIN_TEXT);
+        b.setBackground(EdoUi.Internal.HIT_PLATE_BG);
+        b.setFocusable(false);
+        b.setBorder(BorderFactory.createEmptyBorder(6, 14, 6, 14));
+        b.setContentAreaFilled(false);
+        b.setOpaque(true);
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.getModel().addChangeListener(e -> b.setBackground(
+                b.getModel().isRollover() ? highlight() : EdoUi.Internal.HIT_PLATE_BG));
+        b.addActionListener(e -> action.run());
+        answers.add(b);
+        rows.add(b);
+        // A click always counts; resting only on a button the pointer has come onto since it was shown.
+        HoverClickPoller.register(b, PICK_HOVER_MS, () -> {
+            if (b.getClientProperty(ARMED) != null) {
+                b.doClick();
+            }
+        }, hoverEnabled);
+        return b;
+    }
+
     JPanel content(Choices c) {
+        answers.clear();
         shown = c.items();
         JPanel all = new JPanel(new BorderLayout());
         all.setBackground(EdoUi.Internal.HIT_PLATE_BG);
@@ -230,7 +324,9 @@ final class ExecPicker {
         if (foot != null) {
             all.add(foot, BorderLayout.SOUTH);
         }
-        return all;
+        holder.removeAll();
+        holder.add(all, BorderLayout.CENTER);
+        return holder;
     }
 
     /** Below the rows: stations that cannot be shown at their body, and what the signs mean; null without any. */
@@ -345,8 +441,13 @@ final class ExecPicker {
             if (row.opensMore()) {
                 showMore(row.item());
             } else {
-                close();
-                onPick.accept(row.item().value());
+                String asked = question == null ? null : question.apply(row.item());
+                if (asked == null) {
+                    close();
+                    onPick.accept(row.item().value());
+                } else {
+                    ask(asked, "Jump", row.item().value());
+                }
             }
         });
         rows.add(b);
