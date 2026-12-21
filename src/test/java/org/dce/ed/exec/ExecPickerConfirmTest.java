@@ -43,6 +43,14 @@ class ExecPickerConfirmTest {
     }
 
     @Test
+    void theQuestionStaysWhereTheListWas_soThePointerIsStillOnIt() {
+        assertEquals(new java.awt.Rectangle(10, 20, 704, 458),
+                ExecPicker.keep(new java.awt.Rectangle(10, 20, 704, 458), new java.awt.Dimension(460, 70)));
+        assertEquals(new java.awt.Rectangle(10, 20, 500, 90),
+                ExecPicker.keep(new java.awt.Rectangle(10, 20, 300, 40), new java.awt.Dimension(500, 90)));
+    }
+
+    @Test
     void withoutAQuestion_thePickIsPassedOnAtOnce() {
         List<String> picked = new ArrayList<>();
         named(list(new ExecPicker(new JButton("Switch"), picked::add, () -> false)), "A 4").doClick();

@@ -267,13 +267,21 @@ final class ExecPicker {
         buttons.add(answer("Back", this::close));
         all.add(buttons, BorderLayout.CENTER);
         holder.removeAll();
-        holder.add(all, BorderLayout.CENTER);
+        holder.add(all, BorderLayout.NORTH);
         if (window != null) {
-            window.pack();
-            locate();
+            // Where the list was, and as large: the pointer is on the row picked, and leaving the window closes it.
+            Rectangle was = window.getBounds();
+            holder.revalidate();
+            window.setBounds(keep(was, holder.getPreferredSize()));
+            window.validate();
             window.repaint();
         }
         return holder;
+    }
+
+    /** The list's place and size, larger where the question needs more. */
+    static Rectangle keep(Rectangle was, Dimension needs) {
+        return new Rectangle(was.x, was.y, Math.max(was.width, needs.width), Math.max(was.height, needs.height));
     }
 
     private JButton answer(String label, Runnable action) {
