@@ -335,10 +335,35 @@ public class FleetCarrierTabPanel extends RouteTabPanel {
 					return;
 				}
 				Long destId = spanshClient.resolveSystemId64(dest.trim());
+				// Spansh does not know every system: route to one it knows in the same cube, then jump on.
+				String lastHop = null;
+				String via = null;
+				if (destId == null || destId == 0L) {
+					String cube = org.dce.ed.route.UnknownSystemHop.cube(dest);
+					JsonObject near = cube == null ? null
+							: org.dce.ed.route.UnknownSystemHop.neighbour(
+									spanshClient.systemNameSuggestions(cube), dest);
+					if (near != null) {
+						destId = near.get("id64").getAsLong();
+						via = near.get("name").getAsString();
+						lastHop = dest.trim();
+					}
+				}
 				if (destId == null || destId == 0L) {
 					SwingUtilities.invokeLater(() -> {
 						calculateButton.setEnabled(true);
 						statusLabel.setText("Could not resolve destination system name.");
+					});
+					return;
+				}
+				if (lastHop != null && destId.equals(sourceId)) {
+					JsonObject one = org.dce.ed.route.UnknownSystemHop.oneJump(sourceName, sourceId, lastHop);
+					String note = "Spansh doesn't know " + lastHop + " yet: one jump from here.";
+					SwingUtilities.invokeLater(() -> {
+						calculateButton.setEnabled(true);
+						if (importSpanshFleetCarrierRouteFromResultsJson(one)) {
+							statusLabel.setText(note);
+						}
 					});
 					return;
 				}
@@ -349,6 +374,8 @@ public class FleetCarrierTabPanel extends RouteTabPanel {
 					});
 					return;
 				}
+				String finalHop = lastHop;
+				String viaName = via;
 				String json = spanshClient.queryFleetCarrierRoute(sourceId.longValue(),
 						Collections.singletonList(destId), "fleet", 0, true);
 				SwingUtilities.invokeLater(() -> {
@@ -365,7 +392,13 @@ public class FleetCarrierTabPanel extends RouteTabPanel {
 						statusLabel.setText("Could not parse Spansh response.");
 						return;
 					}
-					importSpanshFleetCarrierRouteFromResultsJson(root);
+					if (finalHop != null) {
+						org.dce.ed.route.UnknownSystemHop.appendJump(root, finalHop);
+					}
+					if (importSpanshFleetCarrierRouteFromResultsJson(root) && finalHop != null) {
+						statusLabel.setText("Spansh doesn't know " + finalHop + " yet: routed via " + viaName
+								+ ", then one jump on.");
+					}
 				});
 			} catch (Exception ex) {
 				ex.printStackTrace();

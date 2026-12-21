@@ -160,6 +160,26 @@ public class SpanshClient {
     /**
      * GET /api/search/systems?q=...
      */
+    /** Spansh's system-name suggestions for {@code prefix} (JSON with a {@code min_max} array), or null. */
+    public String systemNameSuggestions(String prefix) {
+        if (prefix == null || prefix.isBlank()) {
+            return null;
+        }
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(BASE + "/systems/field_values/system_names?q=" + urlEncode(prefix.trim())))
+                    .header("User-Agent", USER_AGENT)
+                    .timeout(Duration.ofSeconds(30))
+                    .GET()
+                    .build();
+            HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            return resp.statusCode() == 200 ? resp.body() : null;
+        } catch (Exception e) {
+            System.err.println("[EDO][Spansh] name suggestions failed: " + e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
     public String searchSystems(String query) {
         if (query == null || query.isBlank()) {
             return null;
