@@ -7,6 +7,9 @@ import java.awt.Cursor;
 import java.awt.Font;
 import java.awt.Insets;
 import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
@@ -32,6 +35,7 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
 import org.dce.ed.exec.ExecTriggerId;
+import org.dce.ed.exec.RouteStopOptions;
 import org.dce.ed.logreader.EliteEventType;
 import org.dce.ed.ui.tabdock.OverlayTabId;
 import org.dce.ed.logreader.EliteLogEvent;
@@ -43,10 +47,12 @@ import org.dce.ed.logreader.event.CarrierLocationEvent;
 import org.dce.ed.logreader.event.FssAllBodiesFoundEvent;
 import org.dce.ed.logreader.event.FssDiscoveryScanEvent;
 import org.dce.ed.route.RouteEntry;
+import org.dce.ed.route.RouteGeometry;
 import org.dce.ed.session.EdoSessionState;
 import org.dce.ed.session.FleetCarrierSessionData;
 import org.dce.ed.session.FleetCarrierSessionMapper;
 import org.dce.ed.ui.EdoUi;
+import org.dce.ed.ui.HoverClickPoller;
 import org.dce.ed.ui.SelectiveHitSupport;
 import org.dce.ed.ui.SystemNameAutocomplete;
 import org.dce.ed.util.SpanshClient;
@@ -117,6 +123,9 @@ public class FleetCarrierTabPanel extends RouteTabPanel {
 	private final JButton calculateButton;
 	private final JButton clearRouteButton;
 	private final SystemNameAutocomplete destinationAutocomplete;
+	/** On the selected stop of the route. */
+	private final JButton stopButton;
+	private final BooleanSupplier stopHoverEnabled;
 
 	public FleetCarrierTabPanel(BooleanSupplier passThroughEnabledSupplier) {
 		this(passThroughEnabledSupplier, new OwnedFleetCarrierTracker());
@@ -259,7 +268,89 @@ public class FleetCarrierTabPanel extends RouteTabPanel {
 		}
 		add(topBar, BorderLayout.NORTH);
 
+		stopButton = RouteStopOptions.button();
+		stopButton.setVisible(false);
+		stopButton.addActionListener(e -> openStopOptions());
+		HoverClickPoller.register(stopButton, 500, stopButton::doClick, passThroughEnabledSupplier);
+		stopHoverEnabled = passThroughEnabledSupplier;
+		table.add(stopButton);
+		table.getSelectionModel().addListSelectionListener(e -> placeStopButton());
+		table.addComponentListener(new ComponentAdapter() {
+			@Override
+			public void componentResized(ComponentEvent e) {
+				placeStopButton();
+			}
+		});
+
 		applyOverlayBackground(EdoUi.Internal.TRANSPARENT, OverlayPreferences.overlayChromeRequestsTransparency(this));
+	}
+
+	/** The route's row that is selected when it has options, or -1. */
+	private int selectedStop() {
+		int row = table.getSelectedRow();
+		int stop = row < 0 ? -1 : baseIndexForDisplayRow(row);
+		return stop >= 0 && (canPark(stop) || canHold(stop)) ? stop : -1;
+	}
+
+	private int carrierRow() {
+		return RouteGeometry.findSystemRow(routeSession.getBaseRouteEntries(), routeSession.getCurrentSystemName(),
+				routeSession.getCurrentSystemAddress());
+	}
+
+	private boolean canPark(int stop) {
+		return stop > carrierRow();
+	}
+
+	private boolean canHold(int stop) {
+		return stop >= carrierRow() && stop < routeSession.getBaseRouteEntries().size() - 1;
+	}
+
+	/** Puts the options button at the end of the selected stop's name, or hides it. */
+	private void placeStopButton() {
+		if (stopButton == null) {
+			return; // the parent's constructor
+		}
+		boolean show = selectedStop() >= 0;
+		if (show) {
+			Rectangle cell = systemCellRect(table.getSelectedRow());
+			int size = cell.height - 4;
+			stopButton.setBounds(cell.x + cell.width - size - 2, cell.y + 1, size, size);
+		}
+		stopButton.setVisible(show);
+	}
+
+	@Override
+	protected int stopOptionsWidth(int row) {
+		return stopButton != null && stopButton.isVisible() && row == table.getSelectedRow()
+				? stopButton.getWidth() + 2 : 0;
+	}
+
+	private void openStopOptions() {
+		int i = selectedStop();
+		if (i < 0) {
+			return;
+		}
+		RouteEntry stop = routeSession.getBaseRouteEntries().get(i);
+		RouteStopOptions.toggle(stopButton, stop, canPark(i), canHold(i), edsmClient(), stopHoverEnabled, () -> {
+			rebuildDisplayedEntries();
+			fireSessionStateChanged();
+			flushSessionToDisk();
+		});
+	}
+
+	/** Keeps the selected stop selected, so that its options stay at hand. */
+	@Override
+	protected void rebuildDisplayedEntries() {
+		int stop = stopButton == null || table.getSelectedRow() < 0 ? -1
+				: baseIndexForDisplayRow(table.getSelectedRow());
+		super.rebuildDisplayedEntries();
+		for (int row = 0; stop >= 0 && row < table.getRowCount(); row++) {
+			if (baseIndexForDisplayRow(row) == stop) {
+				table.setRowSelectionInterval(row, row);
+				break;
+			}
+		}
+		placeStopButton();
 	}
 
 	/** Selective mode: destination field, Calculate, and route controls stay clickable. */

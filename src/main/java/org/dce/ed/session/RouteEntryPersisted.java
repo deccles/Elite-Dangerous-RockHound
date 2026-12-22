@@ -18,6 +18,9 @@ public final class RouteEntryPersisted {
     private Double z;
     private Double distanceLy;
     private String scanStatus;
+    private String stopBody;
+    /** Null rather than false, so that it is only written where it is set. */
+    private Boolean stopHold;
 
     public RouteEntryPersisted() {
     }
@@ -124,6 +127,22 @@ public final class RouteEntryPersisted {
 
     public void setDistanceLy(Double distanceLy) {
         this.distanceLy = distanceLy;
+    }
+
+    public String getStopBody() {
+        return stopBody;
+    }
+
+    public void setStopBody(String stopBody) {
+        this.stopBody = stopBody;
+    }
+
+    public boolean isStopHold() {
+        return Boolean.TRUE.equals(stopHold);
+    }
+
+    public void setStopHold(boolean stopHold) {
+        this.stopHold = stopHold ? Boolean.TRUE : null;
     }
 
     public String getScanStatus() {

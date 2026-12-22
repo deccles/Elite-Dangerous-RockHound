@@ -6,6 +6,7 @@ import org.dce.ed.RouteTabPanel;
 import org.dce.ed.exec.CarrierFuelTracker;
 import org.dce.ed.exec.ExecBindingsConfig;
 import org.dce.ed.logreader.OwnedFleetCarrierTracker;
+import org.dce.ed.route.RouteEntry;
 import org.dce.ed.route.RouteGeometry;
 import org.dce.ed.route.RouteSession;
 import org.dce.ed.state.SystemState;
@@ -153,6 +154,27 @@ public final class ExecPlaceholderContext {
     }
 
     static String fleetNextDestination(ExecPlaceholderContext ctx) {
+        RouteEntry next = fleetNextStop(ctx);
+        return next == null ? null : next.systemName.trim();
+    }
+
+    static String fleetNextBody(ExecPlaceholderContext ctx) {
+        RouteEntry next = fleetNextStop(ctx);
+        return next == null ? null : next.stopBody;
+    }
+
+    /** The system the carrier is in when it is to wait there before going on along its route, or null. */
+    public String fleetHeldAt() {
+        RouteSession session = fleetRoute();
+        if (session == null || fleetNextStop(this) == null) {
+            return null;
+        }
+        RouteEntry here = session.getBaseRouteEntries().get(RouteGeometry.findSystemRow(
+                session.getBaseRouteEntries(), session.getCurrentSystemName(), session.getCurrentSystemAddress()));
+        return here.stopHold ? here.systemName : null;
+    }
+
+    private static RouteEntry fleetNextStop(ExecPlaceholderContext ctx) {
         RouteSession session = ctx.fleetRoute();
         if (session == null) {
             return null;
@@ -166,7 +188,7 @@ public final class ExecPlaceholderContext {
         if (currentRow < 0) {
             return null;
         }
-        return RouteTabPanel.nextRouteDestinationSystemName(
+        return RouteTabPanel.nextRouteDestination(
                 session.getBaseRouteEntries(),
                 session.getCurrentSystemName(),
                 session.getCurrentSystemAddress(),

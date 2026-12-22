@@ -371,6 +371,15 @@ public class RouteTabPanel extends JPanel {
 			String currentName,
 			long currentAddress,
 			int fromIndexInclusive) {
+		RouteEntry next = nextRouteDestination(entries, currentName, currentAddress, fromIndexInclusive);
+		return next == null ? null : next.systemName.trim();
+	}
+
+	/** As above, the row itself. */
+	public static RouteEntry nextRouteDestination(List<RouteEntry> entries,
+			String currentName,
+			long currentAddress,
+			int fromIndexInclusive) {
 		if (entries == null || entries.isEmpty()) {
 			return null;
 		}
@@ -390,7 +399,7 @@ public class RouteTabPanel extends JPanel {
 			if (isSameRouteSystem(e, currentName, currentAddress)) {
 				continue;
 			}
-			return e.systemName.trim();
+			return e;
 		}
 		return null;
 	}
@@ -2471,7 +2480,12 @@ public class RouteTabPanel extends JPanel {
 	/**
 	 * Maps a displayed table row to a base-route index, or {@code -1} for synthetic / body rows.
 	 */
-	private int baseIndexForDisplayRow(int displayRow) {
+	/** Where the system's name is on a row of the table. */
+	protected Rectangle systemCellRect(int displayRow) {
+		return table.getCellRect(displayRow, table.convertColumnIndexToView(COL_SYSTEM), false);
+	}
+
+	protected int baseIndexForDisplayRow(int displayRow) {
 		if (tableModel == null || displayRow < 0 || displayRow >= tableModel.getRowCount()) {
 			return -1;
 		}
@@ -4304,6 +4318,49 @@ public class RouteTabPanel extends JPanel {
 			g2.dispose();
 		}
 	}
+	/** Width kept free at the end of the system's name on {@code row}, for the button of a carrier's stop. */
+	protected int stopOptionsWidth(int row) {
+		return 0;
+	}
+
+	/** The system and the body to park at; where there is no room for both the system's name is cut, not the body. */
+	static String stopText(RouteEntry e, FontMetrics fm, int room) {
+		String name = e.systemName != null ? e.systemName : "";
+		if (e.stopBody == null) {
+			return name;
+		}
+		String body = " > " + e.stopBodyLabel();
+		if (fm.stringWidth(name + body) <= room) {
+			return name + body;
+		}
+		int n = name.length();
+		while (n > 0 && fm.stringWidth(name.substring(0, n) + "..." + body) > room) {
+			n--;
+		}
+		return name.substring(0, n) + "..." + body;
+	}
+
+	/** Two bars: the carrier waits at this stop. */
+	private record HoldIcon(int size) implements Icon {
+		@Override
+		public int getIconWidth() {
+			return size;
+		}
+
+		@Override
+		public int getIconHeight() {
+			return size;
+		}
+
+		@Override
+		public void paintIcon(Component c, Graphics g, int x, int y) {
+			g.setColor(c.getForeground());
+			int bar = Math.max(2, size / 3);
+			g.fillRect(x, y, bar, size);
+			g.fillRect(x + size - bar, y, bar, size);
+		}
+	}
+
 	private class SystemNameRenderer extends DefaultTableCellRenderer {
 		private static final long serialVersionUID = 1L;
 		@Override
@@ -4351,7 +4408,17 @@ public class RouteTabPanel extends JPanel {
 				}
 				// With a chevron, stay near the left of the name cell (not full body indent).
 				int left = bodyChevron ? 2 : (6 + indent * 14);
-				l.setBorder(new EmptyBorder(3, left, 3, 4));
+				int right = 4;
+				if (e != null && !e.isBodyRow && (e.stopHold || e.stopBody != null)) {
+					if (e.stopHold) {
+						l.setIcon(new HoldIcon(Math.max(8, l.getFont().getSize() * 2 / 3)));
+					}
+					right += stopOptionsWidth(row);
+					int room = table.getColumnModel().getColumn(column).getWidth() - left - right
+							- (e.stopHold ? l.getIcon().getIconWidth() + l.getIconTextGap() : 0);
+					l.setText(stopText(e, l.getFontMetrics(l.getFont()), room));
+				}
+				l.setBorder(new EmptyBorder(3, left, 3, right));
 			}
 			return c;
 		}

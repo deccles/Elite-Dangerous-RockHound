@@ -10,6 +10,7 @@ import java.util.Optional;
 public enum ExecPlaceholderId {
 
     FLEET_CARRIER_DESTINATION("Next system hop on the Fleet Carrier route tab"),
+    FLEET_CARRIER_BODY("Body to park at, set on that next hop with the button on its row (Unknown when none is)"),
     FLEET_ROUTE_CURRENT_SYSTEM("Current system on the Fleet Carrier route tab"),
     ROUTE_NEXT_DESTINATION("Next system hop on the ship Route tab"),
     ROUTE_SELECTED_DESTINATION("Highlighted system on the ship Route tab"),

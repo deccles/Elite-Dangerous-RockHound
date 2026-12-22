@@ -425,14 +425,32 @@ public final class ExecTriggerService {
                 .build();
     }
 
+    /** Whether {@code binding} would move the carrier on from a stop where it is to wait; tells so. */
+    private boolean holds(ExecBinding binding) {
+        ExecPlaceholderContext ctx = placeholderContext();
+        String at = ctx != null && BookedCarrierJump.books(binding) ? ctx.fleetHeldAt() : null;
+        if (at != null) {
+            publishStatus("Holding at " + at + ": press " + binding.controlPanelLabel() + " to go on.");
+        }
+        return at != null;
+    }
+
+    /** For triggers only: a script started by hand does not come here. */
     private void scheduleAndRun(ExecBinding binding, ExecLaunchContext context) {
+        if (holds(binding)) {
+            return;
+        }
         int delay = binding.getDelayMs();
         if (delay <= 0) {
             launch(binding, context);
             return;
         }
         publishStatus("Scheduled " + binding.getTrigger().getLabel() + " in " + (delay / 1000) + "s…");
-        Timer timer = new Timer(delay, e -> launch(binding, context));
+        Timer timer = new Timer(delay, e -> {
+            if (!holds(binding)) { // it may have been set while this waited
+                launch(binding, context);
+            }
+        });
         timer.setRepeats(false);
         trackExecTimer(timer);
         timer.start();

@@ -139,16 +139,20 @@ public final class ExecOverlayButtonSupport {
 
     /** The values of the placeholders that the button's script is given, for the question. */
     private static String destination(ExecBinding binding, ExecTriggerService triggerService) {
-        StringJoiner out = new StringJoiner(", ");
+        List<String> out = new ArrayList<>();
         for (String token : ExecArgsTokenizer.tokenize(binding.getProgramArgs())) {
             ExecPlaceholderId.fromToken(token).ifPresent(id -> {
                 String v = ExecPlaceholderResolver.resolveOne(triggerService.placeholderContext(), null, id);
                 if (v != null && !v.isBlank() && !ExecPlaceholderResolver.UNKNOWN.equalsIgnoreCase(v.trim())) {
+                    // A body's name starts with its system's: that says it all.
+                    if (!out.isEmpty() && v.trim().startsWith(out.get(out.size() - 1) + " ")) {
+                        out.remove(out.size() - 1);
+                    }
                     out.add(v.trim());
                 }
             });
         }
-        return out.toString();
+        return String.join(", ", out);
     }
 
     private static final String CANCELS_KEY = "edo.execCancels";
@@ -300,7 +304,7 @@ public final class ExecOverlayButtonSupport {
                 // Manual launches always create these values at click time.
                 // Without a picked body the script does what it does by default.
                 if (id == ExecPlaceholderId.TRIGGER || id == ExecPlaceholderId.TIMESTAMP
-                        || id == ExecPlaceholderId.PICK_BODY) {
+                        || id == ExecPlaceholderId.PICK_BODY || id == ExecPlaceholderId.FLEET_CARRIER_BODY) {
                     return;
                 }
                 String value = placeholderValues != null ? placeholderValues.get(id.name()) : null;

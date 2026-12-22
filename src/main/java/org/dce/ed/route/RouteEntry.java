@@ -35,6 +35,21 @@ public final class RouteEntry {
     /** Wall-clock time when a pending status visibly resolved; zero means no active glow. */
     public long statusResolvedAtMillis;
 
+    /** Carrier route: full name of the body to park at here, or null for wherever the game puts it. */
+    public String stopBody;
+    /** Carrier route: the automatic jump does not go on from here. */
+    public boolean stopHold;
+
+    /** {@link #stopBody} without the system's name, or "" without one. */
+    public String stopBodyLabel() {
+        if (stopBody == null) {
+            return "";
+        }
+        String prefix = systemName + " ";
+        return stopBody.regionMatches(true, 0, prefix, 0, prefix.length()) ? stopBody.substring(prefix.length())
+                : stopBody;
+    }
+
     public RouteEntry copy() {
         RouteEntry e = new RouteEntry();
         e.index = index;
@@ -52,6 +67,8 @@ public final class RouteEntry {
         e.isBodyRow = isBodyRow;
         e.indentLevel = indentLevel;
         e.markerKind = markerKind;
+        e.stopBody = stopBody;
+        e.stopHold = stopHold;
         return e;
     }
 

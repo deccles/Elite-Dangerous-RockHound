@@ -115,6 +115,8 @@ public final class FleetCarrierSessionMapper {
         p.setZ(e.z);
         p.setDistanceLy(e.distanceLy);
         p.setScanStatus(e.status != null ? e.status.name() : RouteScanStatus.UNKNOWN.name());
+        p.setStopBody(e.stopBody);
+        p.setStopHold(e.stopHold);
         return p;
     }
 
@@ -137,6 +139,8 @@ public final class FleetCarrierSessionMapper {
         e.z = p.getZ();
         e.distanceLy = p.getDistanceLy();
         e.status = parseScanStatus(p.getScanStatus());
+        e.stopBody = p.getStopBody();
+        e.stopHold = p.isStopHold();
         return e;
     }
 
