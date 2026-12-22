@@ -206,14 +206,15 @@ public class EliteDangerousOverlay implements NativeKeyListener, NativeMouseWhee
     private static final long EXIT_LIMIT_MILLIS = 10_000L;
 
     private static void onInstanceRequest(SingleInstanceCoordinator.Request request) {
-        switch (request) {
-            case ACTIVATE -> INSTANCE_ACTIVATION.request();
-            case EXIT -> exitForNewInstance();
-            case RESTART -> {
-                EliteDangerousOverlay app = runningApp;
-                if (app != null) {
-                    SwingUtilities.invokeLater(app::restart);
-                }
+        // No switch: javac puts its table in a class of its own, which is gone when Eclipse has rebuilt meanwhile.
+        if (request == SingleInstanceCoordinator.Request.EXIT) {
+            exitForNewInstance();
+        } else if (request == SingleInstanceCoordinator.Request.ACTIVATE) {
+            INSTANCE_ACTIVATION.request();
+        } else if (request == SingleInstanceCoordinator.Request.RESTART) {
+            EliteDangerousOverlay app = runningApp;
+            if (app != null) {
+                SwingUtilities.invokeLater(app::restart);
             }
         }
     }

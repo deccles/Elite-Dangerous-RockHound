@@ -85,6 +85,19 @@ class SingleInstanceCoordinatorTest {
         }
     }
 
+    @Test
+    void aClassMissingAfterARebuild_doesNotStopItListening(@TempDir Path directory) throws Exception {
+        CountDownLatch askedAgain = new CountDownLatch(2);
+        try (SingleInstanceCoordinator first = start(directory, r -> {
+            askedAgain.countDown();
+            throw new NoClassDefFoundError("rebuilt");
+        })) {
+            SingleInstanceCoordinator.activateRunning(directory);
+            SingleInstanceCoordinator.activateRunning(directory);
+            assertTrue(askedAgain.await(2, TimeUnit.SECONDS));
+        }
+    }
+
     private static int port(Path directory) throws IOException {
         return Integer.parseInt(Files.readString(
                 directory.resolve("rockhound-instance.port"), StandardCharsets.US_ASCII).trim());

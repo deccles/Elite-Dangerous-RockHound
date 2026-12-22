@@ -207,8 +207,9 @@ final class SingleInstanceCoordinator implements AutoCloseable {
                 if (!serverSocket.isClosed()) {
                     System.err.println("[RockHound] Instance activation listener failed: " + e.getMessage());
                 }
-            } catch (RuntimeException e) {
-                System.err.println("[RockHound] Instance activation handler failed: " + e.getMessage());
+            } catch (RuntimeException | LinkageError e) {
+                // LinkageError: the classes were rebuilt under a running instance. Keep listening.
+                System.err.println("[RockHound] Instance activation handler failed: " + e);
             }
         }
     }
