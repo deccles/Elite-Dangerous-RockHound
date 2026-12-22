@@ -517,6 +517,7 @@ public class RescanJournalsMain {
 				if (dep != null && dep.isAfter(now)) {
 					sessionState.setCarrierJumpDepartureTime(dep.toString());
 					sessionState.setCarrierJumpTargetSystem(req.getSystemName());
+					sessionState.setCarrierJumpTargetBody(req.getBody());
 				} else {
 					sessionState.setCarrierJumpDepartureTime(null);
 					sessionState.setCarrierJumpTargetSystem(null);

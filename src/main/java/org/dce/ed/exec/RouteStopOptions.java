@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -50,7 +51,7 @@ public final class RouteStopOptions {
      * @param changed run after {@code stop} was changed
      */
     public static void toggle(JButton anchor, RouteEntry stop, boolean canPark, boolean canHold, EdsmClient edsm,
-            BooleanSupplier hoverEnabled, Runnable changed) {
+            ExecTriggerService triggerService, BooleanSupplier hoverEnabled, Runnable changed) {
         SystemState system = new SystemState();
         system.setSystemName(stop.systemName);
         system.setSystemAddress(stop.systemAddress);
@@ -61,16 +62,21 @@ public final class RouteStopOptions {
                 cache.loadInto(system, known);
             }
         }
-        List<BodyInfo> scanned = new ArrayList<>(system.getBodies().values());
-        ExecPicker.toggle(anchor, () -> choices(stop, canPark, canHold, scanned, canPark), picked -> {
+        List<BodyInfo> bodies = new ArrayList<>(system.getBodies().values());
+        boolean[] loading = { canPark };
+        // Read again each time the list is shown: bodies and stations are answered apart.
+        Supplier<ExecPicker.Choices> choices = () -> choices(stop, canPark, canHold, bodies,
+                SystemBodyList.stations(triggerService, stop.systemName, stop.systemAddress), loading[0]);
+        ExecPicker.toggle(anchor, choices, picked -> {
             pick(stop, picked);
             changed.run();
         }, hoverEnabled);
         if (!canPark) {
             return;
         }
+        SystemBodyList.askForStations(triggerService, stop.systemName, anchor, choices);
         Thread t = new Thread(() -> {
-            List<BodyInfo> all = scanned;
+            List<BodyInfo> all = null;
             try {
                 BodiesResponse answer = edsm.showBodies(stop.systemName);
                 if (answer != null) {
@@ -83,15 +89,21 @@ public final class RouteStopOptions {
                 System.err.println("[EDO] No bodies from EDSM for " + stop.systemName + ": " + ex);
             }
             List<BodyInfo> now = all;
-            SwingUtilities.invokeLater(() -> ExecPicker.update(anchor,
-                    () -> choices(stop, canPark, canHold, now, false)));
+            SwingUtilities.invokeLater(() -> {
+                loading[0] = false;
+                if (now != null) {
+                    bodies.clear();
+                    bodies.addAll(now);
+                }
+                ExecPicker.update(anchor, choices);
+            });
         }, "EDO-RouteStopBodies");
         t.setDaemon(true);
         t.start();
     }
 
     static ExecPicker.Choices choices(RouteEntry stop, boolean canPark, boolean canHold, Collection<BodyInfo> bodies,
-            boolean loading) {
+            SystemStations.Known known, boolean loading) {
         List<PickItem> first = new ArrayList<>();
         if (canHold) {
             first.add(new PickItem(stop.stopHold ? "Don't hold here" : "Hold here until I press Jump", HOLD,
@@ -105,7 +117,7 @@ public final class RouteStopOptions {
         }
         first.add(new PickItem(stop.stopBody == null ? "Park at:" : "Parks at " + stop.stopBodyLabel() + ", or at:",
                 null, List.of()));
-        return new ExecPicker.Choices(first, BodyPickList.of(stop.systemName, bodies),
+        return SystemBodyList.of(stop.systemName, bodies, known, rows -> first,
                 loading ? "Looking up its bodies..." : "No bodies known in this system");
     }
 

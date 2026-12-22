@@ -45,9 +45,28 @@ public final class RouteEntry {
         if (stopBody == null) {
             return "";
         }
-        String prefix = systemName + " ";
-        return stopBody.regionMatches(true, 0, prefix, 0, prefix.length()) ? stopBody.substring(prefix.length())
-                : stopBody;
+        if (stopBody.contains(" / ")) { // planets to look around, and the station to find there
+            return stopBody.substring(stopBody.lastIndexOf(" / ") + 3);
+        }
+        return bodyLabel(systemName, stopBody);
+    }
+
+    /** A body's name without that of its system. */
+    public static String bodyLabel(String system, String body) {
+        String prefix = system + " ";
+        return body.regionMatches(true, 0, prefix, 0, prefix.length()) ? body.substring(prefix.length()) : body;
+    }
+
+    /**
+     * "System > A 4 a". Only the system when the booking names none but a main star, as the game does when no body
+     * was chosen.
+     */
+    public static String withBody(String system, String body) {
+        if (system == null || system.isBlank() || body == null || body.isBlank()) {
+            return system;
+        }
+        String label = bodyLabel(system.trim(), body.trim());
+        return label.equalsIgnoreCase(system.trim()) || label.matches("[A-Z]") ? system : system.trim() + " > " + label;
     }
 
     public RouteEntry copy() {

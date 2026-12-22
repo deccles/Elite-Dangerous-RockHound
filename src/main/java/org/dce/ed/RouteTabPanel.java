@@ -1803,6 +1803,10 @@ public class RouteTabPanel extends JPanel {
 		return OverlayTabId.ROUTE;
 	}
 
+	protected ExecTriggerService execTriggerService() {
+		return execTriggerService;
+	}
+
 	public void setExecTriggerService(ExecTriggerService service) {
 		if (this.execTriggerService != null) {
 			this.execTriggerService.removeBindingsChangedListener(this::refreshExecTabButtons);

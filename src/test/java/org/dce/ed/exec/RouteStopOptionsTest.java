@@ -124,7 +124,8 @@ class RouteStopOptionsTest {
         BodyInfo two = new BodyInfo();
         two.setBodyName("Beta 2");
         two.setBodyId(2);
-        ExecPicker.Choices c = RouteStopOptions.choices(row(1), true, true, List.of(two), false);
+        ExecPicker.Choices c = RouteStopOptions.choices(row(1), true, true, List.of(two),
+                SystemStations.Known.NOTHING, false);
         assertEquals(List.of("Hold here until I press Jump", "Park at:"),
                 c.first().stream().map(PickItem::label).toList());
         assertEquals("Beta 2", c.items().get(0).value());
@@ -132,7 +133,8 @@ class RouteStopOptionsTest {
         RouteStopOptions.pick(row(1), "Beta 2");
         RouteStopOptions.pick(row(1), RouteStopOptions.HOLD);
         assertEquals("Beta 2", row(1).stopBody);
-        c = RouteStopOptions.choices(row(1), true, true, List.of(two), false);
+        c = RouteStopOptions.choices(row(1), true, true, List.of(two),
+                SystemStations.Known.NOTHING, false);
         assertEquals(List.of("Don't hold here", "Park anywhere", "Parks at 2, or at:"),
                 c.first().stream().map(PickItem::label).toList());
 
@@ -140,5 +142,33 @@ class RouteStopOptionsTest {
         RouteStopOptions.pick(row(1), RouteStopOptions.HOLD);
         assertNull(row(1).stopBody);
         assertFalse(row(1).stopHold);
+    }
+
+    @Test
+    void theStations_areShownAtTheirBody_orBelowWithoutOne() {
+        BodyInfo two = new BodyInfo();
+        two.setBodyName("Beta 2");
+        two.setBodyId(2);
+        SystemStations.Station port = new SystemStations.Station("Hennessy Port", false, "Beta 2");
+        SystemStations.Station lost = new SystemStations.Station("Lost Outpost", false, "");
+        ExecPicker.Choices c = RouteStopOptions.choices(row(1), true, true, List.of(two),
+                new SystemStations.Known(List.of(port, lost), false), false);
+        assertEquals(List.of(port), c.items().get(0).stations());
+        assertEquals(List.of(lost), c.unplaced());
+
+        RouteEntry atStation = row(1);
+        atStation.stopBody = "Beta 2 / Beta 3 / Hennessy Port";
+        assertEquals("Hennessy Port", atStation.stopBodyLabel());
+    }
+
+    @Test
+    void theCountdown_namesTheBody_butNotABareStar() {
+        String s = "Nyeajaae AI-V c5-31";
+        assertEquals(s + " > A 4 a", RouteEntry.withBody(s, s + " A 4 a"));
+        assertEquals(s + " > 2", RouteEntry.withBody(s, s + " 2"));
+        assertEquals("Sol > Earth", RouteEntry.withBody("Sol", "Earth"));
+        assertEquals(s, RouteEntry.withBody(s, s + " A"));
+        assertEquals(s, RouteEntry.withBody(s, s));
+        assertEquals(s, RouteEntry.withBody(s, null));
     }
 }

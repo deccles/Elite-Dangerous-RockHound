@@ -20,11 +20,9 @@ import java.util.function.Consumer;
 
 import javax.swing.JButton;
 import javax.swing.SwingConstants;
-import javax.swing.SwingUtilities;
 
 import org.dce.ed.OverlayFrame;
 import org.dce.ed.OverlayPreferences;
-import org.dce.ed.exec.SystemStations.Station;
 import org.dce.ed.exec.placeholder.ExecArgsTokenizer;
 import org.dce.ed.exec.placeholder.ExecPlaceholderContext;
 import org.dce.ed.exec.placeholder.ExecPlaceholderId;
@@ -220,7 +218,9 @@ public final class ExecOverlayButtonSupport {
             if (ship) {
                 return shipChoices(triggerService);
             }
-            askForStations(triggerService, button);
+            SystemState system = triggerService.placeholderContext().systemState();
+            SystemBodyList.askForStations(triggerService, system == null ? null : system.getSystemName(), button,
+                    () -> bodyChoices(triggerService));
             return bodyChoices(triggerService);
         }, picked -> {
             triggerService.setStatusListener(ExecOverlayButtonSupport::publishExecStatus);
@@ -233,15 +233,6 @@ public final class ExecOverlayButtonSupport {
         fit(button); // the V needs room too
     }
 
-    /** The list opens with the stations known already; any others are added to it when EDSM answers. */
-    private static void askForStations(ExecTriggerService triggerService, JButton button) {
-        SystemState system = triggerService.placeholderContext().systemState();
-        if (system != null) {
-            triggerService.systemStations().refresh(system.getSystemName(), () -> SwingUtilities.invokeLater(
-                    () -> ExecPicker.update(button, () -> bodyChoices(triggerService))));
-        }
-    }
-
     private static ExecPicker.Choices shipChoices(ExecTriggerService triggerService) {
         return new ExecPicker.Choices(triggerService.storedShips().currentChoice(),
                 triggerService.storedShips().choices(), "No other ship is stored here");
@@ -250,13 +241,13 @@ public final class ExecOverlayButtonSupport {
     static ExecPicker.Choices bodyChoices(ExecTriggerService triggerService) {
         ExecPlaceholderContext ctx = triggerService.placeholderContext();
         SystemState system = ctx.systemState();
-        SystemStations.Known known = system == null ? SystemStations.Known.NOTHING
-                : triggerService.systemStations().known(system.getSystemName());
-        List<Station> stations = system == null ? List.of()
-                : BodyPickList.place(system.getSystemName(), system.getBodies().values(), triggerService
-                        .stationSignals().corrected(system.getSystemAddress(), known.stations()));
-        List<PickItem> bodies = system == null ? List.of()
-                : BodyPickList.of(system.getSystemName(), system.getBodies().values(), stations);
+        String name = system == null ? null : system.getSystemName();
+        return SystemBodyList.of(name, system == null ? List.of() : system.getBodies().values(),
+                SystemBodyList.stations(triggerService, name, system == null ? 0L : system.getSystemAddress()),
+                bodies -> bodyShortcuts(ctx, bodies), "No bodies known in this system yet");
+    }
+
+    private static List<PickItem> bodyShortcuts(ExecPlaceholderContext ctx, List<PickItem> bodies) {
         PickItem target = PickItem.find(bodies,
                 ExecPlaceholderResolver.resolveOne(ctx, null, ExecPlaceholderId.TARGET_BODY_NAME));
         PickItem nearest = PickItem.find(bodies,
@@ -271,8 +262,7 @@ public final class ExecOverlayButtonSupport {
             first.add(new PickItem("Nearest: " + nearest.label(), nearest.value(), List.of(),
                     nearest.stations()));
         }
-        return new ExecPicker.Choices(first, bodies, "No bodies known in this system yet",
-                BodyPickList.unplaced(bodies, stations), known.failed());
+        return first;
     }
 
     /** Puts the V after the name of a button that opens a list; call after styling the button. */

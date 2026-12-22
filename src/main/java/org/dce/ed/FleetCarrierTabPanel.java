@@ -331,7 +331,8 @@ public class FleetCarrierTabPanel extends RouteTabPanel {
 			return;
 		}
 		RouteEntry stop = routeSession.getBaseRouteEntries().get(i);
-		RouteStopOptions.toggle(stopButton, stop, canPark(i), canHold(i), edsmClient(), stopHoverEnabled, () -> {
+		RouteStopOptions.toggle(stopButton, stop, canPark(i), canHold(i), edsmClient(), execTriggerService(),
+				stopHoverEnabled, () -> {
 			rebuildDisplayedEntries();
 			fireSessionStateChanged();
 			flushSessionToDisk();

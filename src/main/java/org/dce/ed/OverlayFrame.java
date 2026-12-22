@@ -43,6 +43,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.border.LineBorder;
 
+import org.dce.ed.route.RouteEntry;
 import org.dce.ed.ui.OverlayBackgroundPanel;
 import org.dce.ed.ui.PassThroughTooltipSupport;
 import org.dce.ed.ui.PassThroughCursorOverlay;
@@ -181,6 +182,7 @@ public class OverlayFrame extends JFrame implements OverlayUiPreviewHost {
     private javax.swing.Timer carrierJumpCountdownTimer;
     private Instant carrierJumpDepartureTime;
     private String carrierJumpTargetSystem;
+    private String carrierJumpTargetBody;
     private Long carrierJumpTargetSystemAddress;
 
     /** Cooldown phase (5 min) after fleet jump countdown expires. */
@@ -1058,6 +1060,7 @@ public class OverlayFrame extends JFrame implements OverlayUiPreviewHost {
             state.setCarrierJumpDepartureTime(null);
         }
         state.setCarrierJumpTargetSystem(carrierJumpTargetSystem);
+        state.setCarrierJumpTargetBody(carrierJumpTargetBody);
         state.setCarrierJumpBookedBy(execTriggerService.bookedJump().bookedBy());
         if (carrierJumpCooldownEndTime != null) {
             state.setCarrierJumpCooldownEndTime(carrierJumpCooldownEndTime.toString());
@@ -1148,6 +1151,7 @@ public class OverlayFrame extends JFrame implements OverlayUiPreviewHost {
     private void restoreCarrierJumpCountdownFromSession(Instant departure, String targetSystem, EdoSessionState state) {
         carrierJumpDepartureTime = departure;
         carrierJumpTargetSystem = targetSystem;
+        carrierJumpTargetBody = state.getCarrierJumpTargetBody();
         execTriggerService.bookedJump().restore(state.getCarrierJumpBookedBy(), departure);
         setTitleBarText("");
         if (carrierJumpCountdownTimer != null) {
@@ -1299,7 +1303,8 @@ private void installCarrierJumpTitleUpdater() {
                     Instant dep = e.getDepartureTime();
                     String sys = e.getSystemName();
                     long addr = e.getSystemAddress();
-                    SwingUtilities.invokeLater(() -> startCarrierJumpCountdown(dep, sys, addr));
+                    String body = e.getBody();
+                    SwingUtilities.invokeLater(() -> startCarrierJumpCountdown(dep, sys, addr, body));
                 }
                 return;
             }
@@ -1438,9 +1443,11 @@ private boolean isCommanderAboardFleetCarrier() {
     return st != null && st.isCommanderAboardFleetCarrier();
 }
 
-private void startCarrierJumpCountdown(Instant departureTime, String targetSystem, long targetSystemAddress) {
+private void startCarrierJumpCountdown(Instant departureTime, String targetSystem, long targetSystemAddress,
+        String targetBody) {
     carrierJumpDepartureTime = departureTime;
     carrierJumpTargetSystem = targetSystem;
+    carrierJumpTargetBody = targetBody;
     carrierJumpTargetSystemAddress = targetSystemAddress > 0L ? Long.valueOf(targetSystemAddress) : null;
     carrierJumpCompleteSpokenForCurrentJump = false;
 
@@ -1465,7 +1472,7 @@ private void startCarrierJumpCountdown(Instant departureTime, String targetSyste
  */
 private String resolveCarrierJumpTitleTarget() {
     if (carrierJumpTargetSystem != null && !carrierJumpTargetSystem.isBlank()) {
-        return carrierJumpTargetSystem;
+        return RouteEntry.withBody(carrierJumpTargetSystem, carrierJumpTargetBody);
     }
     EliteOverlayTabbedPane tabs = (contentPanel != null) ? contentPanel.getTabbedPane() : null;
     if (tabs != null) {
@@ -1503,6 +1510,7 @@ private void updateCarrierJumpCountdown() {
     private void clearCarrierJumpCountdownStateOnly() {
     carrierJumpDepartureTime = null;
     carrierJumpTargetSystem = null;
+    carrierJumpTargetBody = null;
     carrierJumpTargetSystemAddress = null;
     if (carrierJumpCountdownTimer != null) {
         carrierJumpCountdownTimer.stop();
