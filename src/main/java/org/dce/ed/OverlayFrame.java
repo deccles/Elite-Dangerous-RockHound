@@ -212,7 +212,7 @@ public class OverlayFrame extends JFrame implements OverlayUiPreviewHost {
     private Timer execOverlayStatusClearTimer;
     private static final int EXEC_OVERLAY_STATUS_CLEAR_MS = 20_000;
     private static final int EXEC_OVERLAY_ERROR_CLEAR_MS = 35_000;
-    private static final int EXEC_OVERLAY_STATUS_MAX_LEN = 72;
+    private static final int EXEC_OVERLAY_STATUS_MAX_LEN = 240;
 
     /** Transient TTS cache-miss hint (warning color); cleared automatically after a delay. */
     private volatile String speechCacheMissBanner;
@@ -1921,7 +1921,15 @@ private void refreshPassThroughUnifiedStatus() {
 
         boolean marqueeWillShow = showErr || showMiningErr || showExec || showWarning || !marqueeEmpty;
         applyFleetCarrierTimeBadge(fleetCarrierTimeBadgeHost, fleetCarrierTimeLabel);
-        applyFleetCarrierAnnouncement(fleetCarrierAnnouncementHost, fleetCarrierAnnouncementLabel, marqueeWillShow);
+        // A failure has to be read before it goes: it gets the whole line, and most then need no scrolling.
+        boolean failure = showExec && isExecOverlayStatusError() && !showErr && !showMiningErr;
+        if (failure) {
+            OverlayMenuStatusBar.applyFleetAnnouncementCollapsedLayout(
+                    fleetCarrierAnnouncementHost, fleetCarrierAnnouncementLabel);
+        } else {
+            applyFleetCarrierAnnouncement(
+                    fleetCarrierAnnouncementHost, fleetCarrierAnnouncementLabel, marqueeWillShow);
+        }
 
         if (!showErr && !showMiningErr && !showExec && !showWarning && marqueeEmpty) {
             // Keep the status row visually clear when there is no marquee content.
@@ -1951,7 +1959,7 @@ private void refreshPassThroughUnifiedStatus() {
             }
         } else if (showExec) {
             html.append(execFrag);
-            if (!marqueeEmpty) {
+            if (!marqueeEmpty && !failure) {
                 html.append(sep);
                 appendRightStatusInnerHtml(html);
             }

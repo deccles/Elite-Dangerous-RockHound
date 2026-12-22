@@ -352,14 +352,20 @@ public class DecoratedOverlayDialog extends JFrame implements OverlayUiPreviewHo
 			boolean marqueeData = frame != null && !frame.isMarqueeRightStatusEmpty();
 			boolean trailingSep = marqueeData || limpet || fighterPilot || showExec;
 			OverlayFrame.updateFleetCarrierTimeBadgeExternal(fleetCarrierTimeBadgeHost, fleetCarrierTimeLabel);
-			OverlayFrame.updateFleetCarrierAnnouncementExternal(
-					fleetCarrierAnnouncementHost, fleetCarrierAnnouncementLabel, trailingSep);
+			// A failure gets the whole line, as in the pass-through window.
+			boolean execErr = showExec && frame.isExecOverlayStatusError();
+			if (execErr) {
+				OverlayMenuStatusBar.applyFleetAnnouncementCollapsedLayout(
+						fleetCarrierAnnouncementHost, fleetCarrierAnnouncementLabel);
+			} else {
+				OverlayFrame.updateFleetCarrierAnnouncementExternal(
+						fleetCarrierAnnouncementHost, fleetCarrierAnnouncementLabel, trailingSep);
+			}
 			String right = lastRightStatusText != null ? lastRightStatusText.trim() : "";
 			String full = OverlayFrame.buildDecoratedMenuStatusHtml(right, limpet, fighterPilot);
 			String execFrag = frame != null ? frame.buildExecOverlayStatusHtmlFragment() : "";
-			boolean execErr = frame != null && frame.isExecOverlayStatusError();
 			if (!execFrag.isEmpty()) {
-				full = OverlayFrame.mergeExecIntoDecoratedStatus(execFrag, full);
+				full = OverlayFrame.mergeExecIntoDecoratedStatus(execFrag, execErr ? "" : full);
 			}
 			if (full.isEmpty() || OverlayFrame.isRightStatusHtmlVisuallyEmpty(full)) {
 				statusLabel.setText("");

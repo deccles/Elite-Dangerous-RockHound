@@ -26,8 +26,11 @@ import javax.swing.event.AncestorListener;
 public final class MarqueeStatusScrollPane extends JScrollPane {
 
     private static final int ROW_H = 32;
-    private static final int TIMER_MS = 45;
-    private static final int STEP_PX = 2;
+    static final int TIMER_MS = 30;
+    /** About 100 pixels a second: a line twice as wide as the window has passed in some 10 seconds. */
+    private static final int STEP_PX = 3;
+    /** The start of the text stands still this long, each time round. */
+    static final int PAUSE_TICKS = 1500 / TIMER_MS;
     /** Space between the end of one copy and the start of the duplicate (visible once per loop). */
     private static final int SEGMENT_GAP_PX = 48;
 
@@ -38,6 +41,7 @@ public final class MarqueeStatusScrollPane extends JScrollPane {
 
     private boolean overflowMode;
     private int scrollPos;
+    private int pause;
     private int textW;
     private int viewW;
     private int loopPeriod;
@@ -69,6 +73,7 @@ public final class MarqueeStatusScrollPane extends JScrollPane {
 
         PropertyChangeListener relayout = e -> {
             scrollPos = 0;
+            pause = 0;
             revalidateChain();
             SwingUtilities.invokeLater(MarqueeStatusScrollPane.this::sync);
         };
@@ -176,7 +181,7 @@ public final class MarqueeStatusScrollPane extends JScrollPane {
         ghost.setMaximumSize(null);
     }
 
-    private void sync() {
+    void sync() {
         if (!statusActive()) {
             stopTimer();
             overflowMode = false;
@@ -240,14 +245,19 @@ public final class MarqueeStatusScrollPane extends JScrollPane {
         startTimer();
     }
 
-    private void tick() {
+    void tick() {
         viewW = Math.max(0, getViewport().getWidth());
         if (!isDisplayable() || !statusActive() || !overflowMode || loopPeriod <= 0 || textW <= viewW || viewW <= 1) {
             return;
         }
+        if (scrollPos == 0 && pause < PAUSE_TICKS) {
+            pause++;
+            return;
+        }
         scrollPos += STEP_PX;
         if (scrollPos >= loopPeriod) {
-            scrollPos -= loopPeriod;
+            scrollPos = 0;
+            pause = 0;
         }
         getViewport().setViewPosition(new Point(scrollPos, 0));
     }
