@@ -20,6 +20,7 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.plaf.ComponentUI;
 import javax.swing.plaf.ButtonUI;
 import javax.swing.plaf.basic.BasicButtonUI;
+import javax.swing.plaf.basic.BasicGraphicsUtils;
 
 import org.dce.ed.OverlayPreferences;
 
@@ -149,21 +150,18 @@ public final class OverlayOutlineButtonStyle {
     private static class OutlineButtonUI extends BasicButtonUI {
         @Override
         protected void paintText(Graphics g, AbstractButton b, java.awt.Rectangle textRect, String text) {
-            Color previous = b.getForeground();
-            boolean enabled = b.isEnabled();
+            // Never by changing the button: each change asks for another paint, without end.
+            Color ink = !b.isEnabled() ? EdoUi.Internal.OUTLINE_IDLE
+                    : Boolean.TRUE.equals(b.getClientProperty(THEME_INK_KEY)) ? EdoUi.User.MAIN_TEXT
+                    : b.getForeground();
+            Graphics2D g2 = (Graphics2D) g.create();
             try {
-                if (!enabled) {
-                    b.setForeground(EdoUi.Internal.OUTLINE_IDLE);
-                    b.getModel().setEnabled(true);
-                } else if (Boolean.TRUE.equals(b.getClientProperty(THEME_INK_KEY))) {
-                    b.setForeground(EdoUi.User.MAIN_TEXT);
-                }
-                super.paintText(g, b, textRect, text);
+                g2.setColor(ink);
+                BasicGraphicsUtils.drawStringUnderlineCharAt(b, g2, text, b.getDisplayedMnemonicIndex(),
+                        textRect.x + getTextShiftOffset(),
+                        textRect.y + g2.getFontMetrics().getAscent() + getTextShiftOffset());
             } finally {
-                if (!enabled) {
-                    b.getModel().setEnabled(false);
-                }
-                b.setForeground(previous);
+                g2.dispose();
             }
         }
     }

@@ -102,4 +102,31 @@ class OverlayOutlineButtonStyleTest {
         int min = Math.min(color.getRed(), Math.min(color.getGreen(), color.getBlue()));
         return max - min;
     }
+
+    /** A button that changes itself while it is painted asks for the next paint, and keeps a core busy. */
+    @org.junit.jupiter.api.Test
+    void painting_asksForNoFurtherPaint() {
+        int[] asked = { 0 };
+        javax.swing.JButton b = new javax.swing.JButton("Kill scripts") {
+            @Override
+            public void repaint(long tm, int x, int y, int width, int height) {
+                asked[0]++;
+            }
+        };
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(160, 40, 2);
+        for (boolean themeInk : new boolean[] { true, false }) {
+            OverlayOutlineButtonStyle.applyPrimaryHitSafe(b, new java.awt.Font("Dialog", 0, 14), themeInk);
+            b.setForeground(java.awt.Color.CYAN);
+            b.setSize(160, 40);
+            for (boolean enabled : new boolean[] { true, false }) {
+                b.setEnabled(enabled);
+                java.awt.Graphics2D g = img.createGraphics();
+                b.paint(g);
+                asked[0] = 0;
+                b.paint(g);
+                g.dispose();
+                org.junit.jupiter.api.Assertions.assertEquals(0, asked[0], themeInk + " " + enabled);
+            }
+        }
+    }
 }
