@@ -117,9 +117,13 @@ public final class TabDockingController {
                 selectInDock(OverlayTabId.MAIN_DOCK_ID, state.mainSelected);
             }
             tabbedPane.onDockTabsChanged();
+            layoutSynced = true;
+        } catch (RuntimeException | LinkageError e) {
+            // Half the tabs are where they belong: saving that would lose the layout for the next start too.
+            layoutSynced = false;
+            System.err.println("[EDO] Window layout not restored; the saved one is kept: " + e);
         } finally {
             restoring = false;
-            layoutSynced = true;
         }
         persistNow();
     }
