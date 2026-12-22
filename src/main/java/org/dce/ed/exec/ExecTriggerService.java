@@ -35,6 +35,7 @@ public final class ExecTriggerService {
     private volatile ExecPlaceholderContext placeholderContext;
 
     private final CopyOnWriteArrayList<Timer> scheduledExecTimers = new CopyOnWriteArrayList<>();
+    private final ScriptQueue queue = new ScriptQueue(this::start, this::outdated, this::publishStatus);
     private volatile Runnable activityListener;
     private final CopyOnWriteArrayList<Runnable> bindingsChangedListeners = new CopyOnWriteArrayList<>();
 
@@ -86,7 +87,7 @@ public final class ExecTriggerService {
 
     /** True when an exec child process is running or a delayed launch timer is active. */
     public boolean hasActiveScripts() {
-        if (JarExecRunner.runningProcessCount() > 0) {
+        if (queue.busy() || JarExecRunner.runningProcessCount() > 0) {
             return true;
         }
         for (Timer timer : scheduledExecTimers) {
@@ -362,7 +363,8 @@ public final class ExecTriggerService {
      * @return user-facing status for the overlay bar
      */
     public String killRunningScripts() {
-        int cancelledTimers = cancelPendingExecTimers();
+        // Those waiting count as scheduled; they go first, or the next would start when this one stops.
+        int cancelledTimers = queue.clear() + cancelPendingExecTimers();
         int killedProcesses = JarExecRunner.killRunningProcesses();
         if (cancelledTimers == 0 && killedProcesses == 0) {
             return "No scripts running.";
@@ -478,22 +480,75 @@ public final class ExecTriggerService {
         return cancelled;
     }
 
+    /** The script that gets away from an interdiction cannot wait: it stops the others. */
+    private static final String URGENT_SCRIPT = "interdiction-evade";
+
+    /** Starts a script now, or once those before it have ended. Programs that are no scripts do not wait. */
     private void launch(ExecBinding binding, ExecLaunchContext context) {
-        notifyActivityChanged();
-        publishStatus("Running " + runningLabel(binding) + "…");
-        if (!withoutDestination(binding, context)) {
-            bookedJump.launched(binding, java.time.Instant.now());
-        }
-        if (EdoTestFlags.isolateUi()) {
+        String script = playScriptName(binding.getProgramArgs());
+        if (EdoTestFlags.isolateUi() && testRunner == null) {
             // A test that opens the overlay reads the real journal and bindings: never act on the real game.
+            publishStatus("Running " + runningLabel(binding) + "…");
+            if (!withoutDestination(binding, context)) {
+                bookedJump.launched(binding, java.time.Instant.now());
+            }
+            notifyActivityChanged();
             return;
         }
-        JarExecRunner.runAsync(binding, context, placeholderContext,
+        ScriptQueue.Entry e = new ScriptQueue.Entry(binding, context, expandedArgs(binding, context),
+                context.getTrigger() == ExecTriggerId.MANUAL || context.getTrigger() == ExecTriggerId.SHORTCUT_KEY);
+        if (script == null) {
+            publishStatus("Running " + e.label() + "…");
+            start(e, this::publishStatus);
+        } else if (script.startsWith(URGENT_SCRIPT) && !queue.running(e)) {
+            queue.clear();
+            JarExecRunner.killRunningProcesses();
+            queue.replaceAll(e);
+        } else {
+            queue.add(e);
+        }
+        notifyActivityChanged();
+    }
+
+    /** Runs scripts in tests, in place of {@link JarExecRunner}. */
+    java.util.function.BiConsumer<ScriptQueue.Entry, Consumer<String>> testRunner;
+
+    private void start(ScriptQueue.Entry e, Consumer<String> ended) {
+        if (!withoutDestination(e.binding(), e.context())) {
+            bookedJump.launched(e.binding(), java.time.Instant.now());
+        }
+        if (testRunner != null) {
+            testRunner.accept(e, ended);
+            return;
+        }
+        JarExecRunner.runAsync(e.binding(), e.context(), placeholderContext,
                 this::notifyActivityChanged,
                 result -> SwingUtilities.invokeLater(() -> {
-                    publishStatus(completionStatus(result));
+                    ended.accept(completionStatus(result));
                     notifyActivityChanged();
                 }));
+    }
+
+    /** Why a script that has waited for others is not to be started any more, or null. */
+    private String outdated(ScriptQueue.Entry e) {
+        if (BookedCarrierJump.books(e.binding())) {
+            if (e.byHand()) {
+                // The destination was asked for when the button was pressed; the carrier may have moved on since.
+                return e.args().equals(expandedArgs(e.binding(), e.context())) ? null : "its destination has changed";
+            }
+            String at = placeholderContext != null ? placeholderContext.fleetHeldAt() : null;
+            return at != null ? "holding at " + at
+                    : bookedJump.booked(java.time.Instant.now()) ? "a jump is booked already" : null;
+        }
+        return !e.byHand() && e.context().getJournalEventType() == EliteEventType.DOCKED && "false".equalsIgnoreCase(
+                ExecPlaceholderResolver.resolveOne(placeholderContext, null,
+                        org.dce.ed.exec.placeholder.ExecPlaceholderId.DOCKED)) ? "you have undocked" : null;
+    }
+
+    private java.util.List<String> expandedArgs(ExecBinding binding, ExecLaunchContext context) {
+        return org.dce.ed.exec.placeholder.ExecPlaceholderSubstitutor.expandProgramArgs(
+                binding.getProgramArgs(), placeholderContext, context,
+                ExecPlaceholderResolver.resolveAll(placeholderContext, context));
     }
 
     /** A jump script started without a destination, as the cooldown does when no route is loaded, does nothing. */
@@ -501,9 +556,7 @@ public final class ExecTriggerService {
         if (!BookedCarrierJump.books(binding)) {
             return false;
         }
-        java.util.List<String> args = org.dce.ed.exec.placeholder.ExecPlaceholderSubstitutor.expandProgramArgs(
-                binding.getProgramArgs(), placeholderContext, context,
-                ExecPlaceholderResolver.resolveAll(placeholderContext, context));
+        java.util.List<String> args = expandedArgs(binding, context);
         int destination = args.indexOf("--play") + 2;
         return destination >= args.size() || ExecPlaceholderResolver.UNKNOWN.equalsIgnoreCase(args.get(destination));
     }

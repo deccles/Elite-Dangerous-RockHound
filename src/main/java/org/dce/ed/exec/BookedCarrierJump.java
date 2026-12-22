@@ -75,6 +75,11 @@ public final class BookedCarrierJump {
         }
     }
 
+    /** Whether a jump that a button booked has not left yet. */
+    synchronized boolean booked(Instant now) {
+        return bookedBy != null && now.isBefore(departure);
+    }
+
     synchronized Cancel cancel(String bindingId, Instant now) {
         if (bookedBy == null || !bookedBy.equals(bindingId) || !now.isBefore(departure)) {
             return Cancel.NO;
