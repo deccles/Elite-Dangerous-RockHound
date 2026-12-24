@@ -1129,7 +1129,7 @@ private Double lastFootTravelUpDeg;
         if (event instanceof StatusEvent) {
             StatusEvent e = (StatusEvent) event;
 
-            // Drawing the Genetic Sampler resolves "✓ ✓ ?" rows (System tab's processor records the draw first).
+            // A finished Genetic Sampler animation resolves "✓ ✓ ?" rows (System tab's processor records the draw first).
             long drawn = org.dce.ed.exobiology.BioScannerDrawn.lastDrawnEpochMs();
             if (drawn != lastSeenBioScannerDrawnEpochMs) {
                 lastSeenBioScannerDrawnEpochMs = drawn;
@@ -2171,7 +2171,7 @@ private List<BioRow> buildRows(BodyInfo body) {
 
                         FontMetrics checkFm = g2.getFontMetrics();
 
-                        // Unconfirmed: last mark is "?" until the commander gets out again on this body.
+                        // Unconfirmed: last mark is "?" until a replayed animation finishes.
                         for (int i = 0; i < 3; i++) {
                             String check = (row.unconfirmed && i == 2) ? "?" : "\u2713";
                             int checkW = checkFm.stringWidth(check);

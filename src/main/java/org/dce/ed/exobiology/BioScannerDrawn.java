@@ -8,8 +8,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 /**
- * When the commander last drew the Genetic Sampler on foot (anywhere). Drawing it plays the scanner animation
- * that a too-quick board skipped, so every unconfirmed completion flagged before that moment is resolved.
+ * When the commander last drew the Genetic Sampler on foot (anywhere) and kept it out long enough for the
+ * animation to finish ({@link ScanAnimationGuard#finishedDraw}). Drawing it replays the scanner animation that a
+ * too-quick board skipped, so every unconfirmed completion flagged before that draw is resolved.
  * <p>
  * Global, not per body or system, so a flag left in a system the commander has since left still clears.
  * The overlay installs persistence at startup; tests leave it off so they never touch live preferences.

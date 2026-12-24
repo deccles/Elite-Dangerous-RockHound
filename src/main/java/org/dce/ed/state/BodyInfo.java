@@ -325,7 +325,8 @@ public class BodyInfo {
 	/**
 	 * Marks an analysed species as an unconfirmed completion: the commander boarded within a few seconds of
 	 * {@code Analyse}, so the in-game scanner may not have registered it. The species stays analysed (the
-	 * journal did report it); the flag only lasts until the Genetic Sampler is next drawn on foot, anywhere
+	 * journal did report it); the flag only lasts until the Genetic Sampler is next drawn on foot, anywhere,
+	 * and kept out until the replayed animation finishes
 	 * ({@link BioScannerDrawn}).
 	 *
 	 * @param boardedAtEpochMs journal time of the {@code Embark}

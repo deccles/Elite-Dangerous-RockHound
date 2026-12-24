@@ -761,7 +761,8 @@ public class SystemEventProcessor {
 
     /**
      * Boarding within {@link ScanAnimationGuard#QUICK_BOARD} of a genus-completing {@code Analyse} flags that
-     * species as an unconfirmed completion; drawing the Genetic Sampler on foot afterwards (any body) resolves it.
+     * species as an unconfirmed completion; drawing the Genetic Sampler on foot afterwards (any body) and keeping
+     * it out until the replayed animation finishes resolves it.
      */
     private void applyScanAnimationGuard(EliteLogEvent event) {
         if (event == null) {
@@ -777,14 +778,14 @@ public class SystemEventProcessor {
                 body.markBioCompletionUnconfirmed(displayName, qb.boardedAt().toEpochMilli());
             }
         });
-        if (event instanceof StatusEvent se && se.getTimestamp() != null && BioScannerDrawn.isSamplerDrawn(se)) {
-            long drawnMs = se.getTimestamp().toEpochMilli();
+        scanAnimationGuard.finishedDraw().ifPresent(drawn -> {
+            long drawnMs = drawn.toEpochMilli();
             if (BioScannerDrawn.markDrawn(drawnMs)) {
                 for (BodyInfo b : state.getBodies().values()) {
                     b.pruneConfirmedBioCompletions(drawnMs);
                 }
             }
-        }
+        });
     }
 
     private boolean isCurrentSystem(long systemAddress) {

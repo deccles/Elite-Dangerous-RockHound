@@ -89,8 +89,19 @@ class SystemEventProcessorScanAnimationTest {
         status("2026-12-17T03:44:38Z", ON_FOOT, "$humanoid_fists_name;");
         assertTrue(body.isBioCompletionUnconfirmed("Bacterium Aurasus"));
 
-        // Sampler drawn on foot: resolved.
+        // Sampler drawn, but boarded again before the replayed animation finished: still unconfirmed.
         status("2026-12-17T03:44:50Z", ON_FOOT, "$humanoid_sampletool_name;");
+        assertTrue(body.isBioCompletionUnconfirmed("Bacterium Aurasus"));
+        embark("2026-12-17T03:44:56Z");
+        status("2026-12-17T03:45:20Z", 0, "");
+        assertTrue(body.isBioCompletionUnconfirmed("Bacterium Aurasus"));
+
+        // Drawn again and kept out until it finished: resolved.
+        disembark("2026-12-17T03:46:00Z");
+        status("2026-12-17T03:46:10Z", ON_FOOT, "$humanoid_sampletool_name;");
+        status("2026-12-17T03:46:21Z", ON_FOOT, "$humanoid_sampletool_name;");
+        assertTrue(body.isBioCompletionUnconfirmed("Bacterium Aurasus"));
+        status("2026-12-17T03:46:22Z", ON_FOOT, "$humanoid_sampletool_name;");
         assertFalse(body.isBioCompletionUnconfirmed("Bacterium Aurasus"));
         assertTrue(body.isBioSpeciesAnalysed("Bacterium Aurasus"));
         assertTrue(body.getUnconfirmedBioCompletions() == null, "resolved flag is pruned from the body");
@@ -121,9 +132,12 @@ class SystemEventProcessorScanAnimationTest {
         // Sampler drawn on another body (or in another system): the restored flag resolves too.
         SystemState other = new SystemState();
         other.setSystemAddress(99L);
-        new SystemEventProcessor("test", other).handleEvent(PARSER.parseRecord(
-                "{ \"timestamp\":\"2026-12-17T05:00:00Z\", \"event\":\"Status\", \"Flags\":2097152,"
-                        + " \"Flags2\":17, \"SelectedWeapon\":\"$humanoid_sampletool_name;\" }"));
+        SystemEventProcessor otherProc = new SystemEventProcessor("test", other);
+        for (String time : new String[] { "2026-12-17T05:00:00Z", "2026-12-17T05:00:12Z" }) {
+            otherProc.handleEvent(PARSER.parseRecord(
+                    "{ \"timestamp\":\"" + time + "\", \"event\":\"Status\", \"Flags\":2097152,"
+                            + " \"Flags2\":17, \"SelectedWeapon\":\"$humanoid_sampletool_name;\" }"));
+        }
 
         assertFalse(restored.isBioCompletionUnconfirmed("Bacterium Aurasus"));
         assertFalse(body.isBioCompletionUnconfirmed("Bacterium Aurasus"));

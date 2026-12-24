@@ -60,7 +60,7 @@ class ScanAnimationGuardTest {
         assertTrue(hit.isPresent());
         assertTrue(hit.get().analyseMissing());
         assertEquals("Frutexa Acus", hit.get().analyse().getSpeciesLocalised());
-        // Warns once, not on every later boarding.
+        // Without drawing the sampler again, later boardings stay quiet.
         guard.onEvent(disembark("2026-12-17T04:25:00Z", 38));
         assertFalse(guard.onEvent(embark("2026-12-17T04:25:10Z", 38)).isPresent());
     }
@@ -105,6 +105,66 @@ class ScanAnimationGuardTest {
 
         guard.onEvent(scan("2026-12-17T02:43:44Z", "Sample", "Bacterium", "Bacterium Aurasus", 37));
         assertFalse(guard.onEvent(embark("2026-12-17T02:43:45Z", 37)).isPresent());
+    }
+
+    static EliteLogEvent status(String time, boolean sampler) {
+        return PARSER.parseRecord("{ \"timestamp\":\"" + time + "\", \"event\":\"Status\", \"Flags\":2097152,"
+                + " \"Flags2\":17, \"SelectedWeapon\":\"" + (sampler ? "$humanoid_sampletool_name;" : "$humanoid_fists_name;")
+                + "\" }");
+    }
+
+    /** 2026-12-24 Lysoosms FB-V c3-11 A 2: replay drawn 05:00:52, cut short again 05:00:58, finished next time. */
+    @Test
+    void replayCutShortBeforeAnalyse_warnsAgain() {
+        ScanAnimationGuard guard = new ScanAnimationGuard();
+        guard.onEvent(scan("2026-12-24T04:55:39Z", "Log", "Stratum", "Stratum Tectonicas", 4));
+        guard.onEvent(scan("2026-12-24T04:56:31Z", "Sample", "Stratum", "Stratum Tectonicas", 4));
+        guard.onEvent(scan("2026-12-24T04:57:58Z", "Sample", "Stratum", "Stratum Tectonicas", 4));
+        assertTrue(guard.onEvent(embark("2026-12-24T04:58:01Z", 4)).isPresent());
+
+        guard.onEvent(disembark("2026-12-24T04:58:13Z", 4));
+        guard.onEvent(status("2026-12-24T05:00:44Z", false));
+        guard.onEvent(status("2026-12-24T05:00:52Z", true));
+        assertTrue(guard.onEvent(embark("2026-12-24T05:00:58Z", 4)).isPresent());
+        assertFalse(guard.finishedDraw().isPresent());
+
+        guard.onEvent(disembark("2026-12-24T05:01:05Z", 4));
+        guard.onEvent(status("2026-12-24T05:01:10Z", true));
+        guard.onEvent(scan("2026-12-24T05:01:16Z", "Analyse", "Stratum", "Stratum Tectonicas", 4));
+        guard.onEvent(status("2026-12-24T05:01:22Z", false));
+        assertFalse(guard.onEvent(embark("2026-12-24T05:01:26Z", 4)).isPresent());
+        assertTrue(guard.finishedDraw().isPresent());
+    }
+
+    @Test
+    void replayCutShortAfterAnalyse_warnsEveryTimeUntilItFinishes() {
+        ScanAnimationGuard guard = new ScanAnimationGuard();
+        guard.onEvent(status("2026-12-24T05:05:11Z", true));
+        guard.onEvent(scan("2026-12-24T05:05:25Z", "Analyse", "Bacterium", "Bacterium Cerbrus", 4));
+        assertTrue(guard.onEvent(embark("2026-12-24T05:05:26Z", 4)).isPresent());
+
+        guard.onEvent(status("2026-12-24T05:06:00Z", true));
+        assertTrue(guard.onEvent(embark("2026-12-24T05:06:05Z", 4)).isPresent());
+        guard.onEvent(status("2026-12-24T05:07:00Z", true));
+        // Put away just before boarding, as Elite reports it.
+        guard.onEvent(status("2026-12-24T05:07:10Z", false));
+        assertTrue(guard.onEvent(embark("2026-12-24T05:07:11Z", 4)).isPresent());
+        guard.onEvent(status("2026-12-24T05:08:00Z", true));
+        assertFalse(guard.onEvent(embark("2026-12-24T05:08:12Z", 4)).isPresent());
+        guard.onEvent(status("2026-12-24T05:09:00Z", true));
+        assertFalse(guard.onEvent(embark("2026-12-24T05:09:02Z", 4)).isPresent());
+    }
+
+    @Test
+    void newScanProvesTheReplayFinished() {
+        ScanAnimationGuard guard = new ScanAnimationGuard();
+        guard.onEvent(scan("2026-12-24T05:05:25Z", "Analyse", "Bacterium", "Bacterium Cerbrus", 4));
+        guard.onEvent(embark("2026-12-24T05:05:26Z", 4));
+        guard.onEvent(status("2026-12-24T05:06:00Z", true));
+        guard.onEvent(scan("2026-12-24T05:06:07Z", "Log", "Tussock", "Tussock Ignis", 4));
+
+        assertTrue(guard.finishedDraw().isPresent());
+        assertFalse(guard.onEvent(embark("2026-12-24T05:06:08Z", 4)).isPresent());
     }
 
     @Test
