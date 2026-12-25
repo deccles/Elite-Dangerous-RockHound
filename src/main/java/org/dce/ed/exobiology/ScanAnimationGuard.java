@@ -30,10 +30,11 @@ public final class ScanAnimationGuard {
     /**
      * Sampler put away this soon after {@code Analyse} counts as cutting the animation short. What matters is
      * how long it stayed in hand, not when the commander boarded. Recorded: cut short after 1s (2026-12-17
-     * Bacterium Aurasus; Tubus Compagibus, which boarded only 4s after), fine after 2s (2026-12-25 Stratum
-     * Tectonicas) and 4s (Osseus Spiralis). Journal and status times are whole seconds.
+     * Bacterium Aurasus; Tubus Compagibus, which boarded only 4s after) and after 1561 ms, timed live
+     * (2026-12-25 Osseus Spiralis); fine after 2s (2026-12-25 Stratum Tectonicas). Journal and status times are
+     * whole seconds.
      */
-    public static final Duration QUICK_BOARD = Duration.ofMillis(1500);
+    public static final Duration QUICK_BOARD = Duration.ofMillis(1800);
 
     /**
      * How long the sampler must stay out for a replayed animation to finish. Recorded replays wrote the missing

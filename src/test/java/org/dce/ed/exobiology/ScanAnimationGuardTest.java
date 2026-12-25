@@ -131,9 +131,10 @@ class ScanAnimationGuardTest {
 
     @Test
     void liveTimingRefinesAWholeSecondJournalGap() {
-        Duration journal = Duration.ofSeconds(1);
-        assertTrue(ScanAnimationGuard.isQuick(ScanAnimationGuard.boardGap(journal, Duration.ofMillis(1400))));
-        assertFalse(ScanAnimationGuard.isQuick(ScanAnimationGuard.boardGap(journal, Duration.ofMillis(1600))));
+        Duration journal = Duration.ofSeconds(2);
+        // 2026-12-25 05:41:03 Osseus Spiralis: cut short, but not warned with a 1500 ms cutoff.
+        assertTrue(ScanAnimationGuard.isQuick(ScanAnimationGuard.boardGap(journal, Duration.ofMillis(1561))));
+        assertFalse(ScanAnimationGuard.isQuick(ScanAnimationGuard.boardGap(journal, Duration.ofMillis(1975))));
     }
 
     @Test
