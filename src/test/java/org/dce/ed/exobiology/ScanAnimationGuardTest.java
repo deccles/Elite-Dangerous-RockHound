@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.Optional;
 
 import org.dce.ed.logreader.EliteLogEvent;
@@ -76,17 +77,71 @@ class ScanAnimationGuardTest {
         assertFalse(guard.onEvent(embark("2026-12-17T02:41:28Z", 37)).isPresent());
     }
 
-    /** 2026-12-17 BC 1 e: boarded 4s after Analyse; the animation replayed on the next disembark. */
+    /** 2026-12-17 BC 1 e: boarded 4s after Analyse, but put the sampler away after 1s; the animation replayed. */
     @Test
-    void embarkFourSecondsAfterAnalyse_isQuickBoard() {
+    void samplerPutAwayOneSecondAfterAnalyse_isQuickBoard() {
         ScanAnimationGuard guard = new ScanAnimationGuard();
+        guard.onEvent(status("2026-12-17T04:36:19Z", true));
         guard.onEvent(scan("2026-12-17T04:36:36Z", "Sample", "Tubus", "Tubus Compagibus", 38));
         guard.onEvent(scan("2026-12-17T04:36:41Z", "Analyse", "Tubus", "Tubus Compagibus", 38));
+        guard.onEvent(status("2026-12-17T04:36:42Z", false));
 
         Optional<ScanAnimationGuard.QuickBoard> hit = guard.onEvent(embark("2026-12-17T04:36:45Z", 38));
 
         assertTrue(hit.isPresent());
         assertFalse(hit.get().analyseMissing());
+    }
+
+    /** False warnings on 2026-12-25: sampler still in hand when boarding 4s and 2s after Analyse. */
+    @Test
+    void samplerInHandForTwoSecondsAfterAnalyse_isFine() {
+        ScanAnimationGuard guard = new ScanAnimationGuard();
+        guard.onEvent(status("2026-12-25T04:23:52Z", true));
+        guard.onEvent(scan("2026-12-25T04:24:08Z", "Analyse", "Osseus", "Osseus Spiralis", 5));
+        assertFalse(guard.onEvent(embark("2026-12-25T04:24:12Z", 5)).isPresent());
+
+        guard.onEvent(status("2026-12-25T04:35:13Z", true));
+        guard.onEvent(scan("2026-12-25T04:35:27Z", "Analyse", "Stratum", "Stratum Tectonicas", 5));
+        assertFalse(guard.onEvent(embark("2026-12-25T04:35:29Z", 5)).isPresent());
+    }
+
+    /** Status.json can be read before the journal line that was written first. */
+    @Test
+    void putAwayStatusReadBeforeAnalyse_stillCounts() {
+        ScanAnimationGuard guard = new ScanAnimationGuard();
+        guard.onEvent(status("2026-12-17T04:36:19Z", true));
+        guard.onEvent(status("2026-12-17T04:36:42Z", false));
+        guard.onEvent(scan("2026-12-17T04:36:41Z", "Analyse", "Tubus", "Tubus Compagibus", 38));
+
+        assertTrue(guard.onEvent(embark("2026-12-17T04:36:45Z", 38)).isPresent());
+    }
+
+    @Test
+    void putAwayTooSoonThenDrawnAgain_dependsOnTheReplay() {
+        for (boolean finished : new boolean[] { false, true }) {
+            ScanAnimationGuard guard = new ScanAnimationGuard();
+            guard.onEvent(status("2026-12-17T04:36:19Z", true));
+            guard.onEvent(scan("2026-12-17T04:36:41Z", "Analyse", "Tubus", "Tubus Compagibus", 38));
+            guard.onEvent(status("2026-12-17T04:36:42Z", false));
+            guard.onEvent(status("2026-12-17T04:36:50Z", true));
+            String boarded = finished ? "2026-12-17T04:36:59Z" : "2026-12-17T04:36:55Z";
+            assertEquals(!finished, guard.onEvent(embark(boarded, 38)).isPresent());
+        }
+    }
+
+    @Test
+    void liveTimingRefinesAWholeSecondJournalGap() {
+        Duration journal = Duration.ofSeconds(1);
+        assertTrue(ScanAnimationGuard.isQuick(ScanAnimationGuard.boardGap(journal, Duration.ofMillis(1400))));
+        assertFalse(ScanAnimationGuard.isQuick(ScanAnimationGuard.boardGap(journal, Duration.ofMillis(1600))));
+    }
+
+    @Test
+    void eventsReadInOneGoUseJournalTimes() {
+        assertEquals(Duration.ofSeconds(4),
+                ScanAnimationGuard.boardGap(Duration.ofSeconds(4), Duration.ofMillis(3)));
+        assertEquals(Duration.ofSeconds(8),
+                ScanAnimationGuard.boardGap(Duration.ofSeconds(8), Duration.ofMillis(3)));
     }
 
     @Test
@@ -147,8 +202,8 @@ class ScanAnimationGuardTest {
         assertTrue(guard.onEvent(embark("2026-12-24T05:06:05Z", 4)).isPresent());
         guard.onEvent(status("2026-12-24T05:07:00Z", true));
         // Put away just before boarding, as Elite reports it.
-        guard.onEvent(status("2026-12-24T05:07:10Z", false));
-        assertTrue(guard.onEvent(embark("2026-12-24T05:07:11Z", 4)).isPresent());
+        guard.onEvent(status("2026-12-24T05:07:07Z", false));
+        assertTrue(guard.onEvent(embark("2026-12-24T05:07:08Z", 4)).isPresent());
         guard.onEvent(status("2026-12-24T05:08:00Z", true));
         assertFalse(guard.onEvent(embark("2026-12-24T05:08:12Z", 4)).isPresent());
         guard.onEvent(status("2026-12-24T05:09:00Z", true));

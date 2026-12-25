@@ -99,9 +99,9 @@ class SystemEventProcessorScanAnimationTest {
         // Drawn again and kept out until it finished: resolved.
         disembark("2026-12-17T03:46:00Z");
         status("2026-12-17T03:46:10Z", ON_FOOT, "$humanoid_sampletool_name;");
-        status("2026-12-17T03:46:21Z", ON_FOOT, "$humanoid_sampletool_name;");
+        status("2026-12-17T03:46:18Z", ON_FOOT, "$humanoid_sampletool_name;");
         assertTrue(body.isBioCompletionUnconfirmed("Bacterium Aurasus"));
-        status("2026-12-17T03:46:22Z", ON_FOOT, "$humanoid_sampletool_name;");
+        status("2026-12-17T03:46:19Z", ON_FOOT, "$humanoid_sampletool_name;");
         assertFalse(body.isBioCompletionUnconfirmed("Bacterium Aurasus"));
         assertTrue(body.isBioSpeciesAnalysed("Bacterium Aurasus"));
         assertTrue(body.getUnconfirmedBioCompletions() == null, "resolved flag is pruned from the body");

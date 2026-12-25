@@ -45,7 +45,14 @@ public final class ScanAnimationWarner {
         if (SystemCache.isBulkSystemWrite()) {
             return Optional.empty();
         }
+        java.time.Duration gapBefore = guard.lastBoardGap();
         Optional<ScanAnimationGuard.QuickBoard> hit = guard.onEvent(event);
+        java.time.Duration gap = guard.lastBoardGap();
+        if (gap != null && gap != gapBefore && gap.toSeconds() < 15) {
+            // For tuning QUICK_BOARD: the journal itself only has whole seconds.
+            System.err.println("[EDO] Bio scanner stayed out " + gap.toMillis() + " ms after the scan completed"
+                    + (hit.isPresent() ? " (warned)" : ""));
+        }
         Consumer<ScanAnimationGuard.QuickBoard> cb = warningCallback;
         if (hit.isPresent() && cb != null) {
             cb.accept(hit.get());

@@ -13,6 +13,8 @@ public abstract class EliteLogEvent {
     private final Instant timestamp;
     private final EliteEventType type;
     private final JsonObject rawJson; // for anything we didn't model
+    /** When this overlay read the event; journal timestamps only have whole seconds. */
+    private final long readNanos = System.nanoTime();
 
     protected EliteLogEvent(Instant timestamp, EliteEventType type, JsonObject rawJson) {
         this.timestamp = timestamp;
@@ -22,6 +24,11 @@ public abstract class EliteLogEvent {
 
     public Instant getTimestamp() {
         return timestamp;
+    }
+
+    /** {@link System#nanoTime()} when the event was read. Only meaningful between events tailed live. */
+    public long getReadNanos() {
+        return readNanos;
     }
 
     public EliteEventType getType() {

@@ -18,7 +18,7 @@ import org.dce.ed.logreader.event.StatusEvent;
  * <ul>
  *   <li>boarding after the third sample before {@code Analyse} was written at all (it normally follows the
  *       third {@code Sample} by about 5 seconds), or</li>
- *   <li>boarding within {@link #QUICK_BOARD} of {@code Analyse}.</li>
+ *   <li>putting the sampler away (boarding does too) within {@link #QUICK_BOARD} of {@code Analyse}.</li>
  * </ul>
  * An interrupted animation replays from the start each time the Genetic Sampler is drawn, and can be cut short
  * again. It only counts as finished once the sampler has stayed out for {@link #REPLAY} (or registers a new scan).
@@ -28,17 +28,18 @@ import org.dce.ed.logreader.event.StatusEvent;
 public final class ScanAnimationGuard {
 
     /**
-     * Embark this soon after {@code Analyse} counts as boarding before the animation finished.
-     * Journal times are whole seconds: 4s (2026-12-17 Tubus Compagibus) still replayed the animation on the
-     * next disembark; 5s boards that night were fine.
+     * Sampler put away this soon after {@code Analyse} counts as cutting the animation short. What matters is
+     * how long it stayed in hand, not when the commander boarded. Recorded: cut short after 1s (2026-12-17
+     * Bacterium Aurasus; Tubus Compagibus, which boarded only 4s after), fine after 2s (2026-12-25 Stratum
+     * Tectonicas) and 4s (Osseus Spiralis). Journal and status times are whole seconds.
      */
-    public static final Duration QUICK_BOARD = Duration.ofSeconds(5);
+    public static final Duration QUICK_BOARD = Duration.ofMillis(1500);
 
     /**
      * How long the sampler must stay out for a replayed animation to finish. Recorded replays wrote the missing
      * {@code Analyse} 6-7s after the draw (2026-12-17, -22, -24), plus {@link #QUICK_BOARD} for the rest.
      */
-    public static final Duration REPLAY = Duration.ofSeconds(12);
+    public static final Duration REPLAY = Duration.ofSeconds(9);
 
     /**
      * The genus-completing scan the commander boarded too quickly after: {@code Analyse}, or the third
@@ -66,7 +67,10 @@ public final class ScanAnimationGuard {
     private Instant drawnAt;
     /** Latest draw since the last boarding; kept when the sampler is put away, which Elite often reports first. */
     private Instant drawnThisOuting;
+    /** When the sampler was last put away; null while it is in hand. */
+    private Instant putAwayAt;
     private Instant finishedDraw;
+    private Duration lastBoardGap;
 
     /**
      * Feeds one journal event.
@@ -95,6 +99,7 @@ public final class ScanAnimationGuard {
         drawnAt = null;
         drawnThisOuting = null;
         Optional<QuickBoard> hit = onEmbark(event);
+        putAwayAt = null;
         if (hit.isPresent()) {
             unfinished = hit.get();
         } else if (replayCutShort && unfinished != null) {
@@ -120,8 +125,17 @@ public final class ScanAnimationGuard {
         // Before looking at the weapon: putting the sampler away is often the first status after it finished.
         finishReplayIfHeldLongEnough(now);
         if (!BioScannerDrawn.isSamplerDrawn(status)) {
+            if (drawnAt != null) {
+                putAwayAt = now;
+            }
             drawnAt = null;
         } else if (drawnAt == null) {
+            if (lastAnalyse != null && putAwayAt != null && isQuick(inHandAfter(lastAnalyse, null))) {
+                // Put away too soon, but drawn again before boarding: now it is up to the replay.
+                unfinished = new QuickBoard(lastAnalyse, putAwayAt, false);
+                lastAnalyse = null;
+            }
+            putAwayAt = null;
             drawnAt = now;
             drawnThisOuting = now;
         }
@@ -154,7 +168,8 @@ public final class ScanAnimationGuard {
         if (analyse == null || analyse.getTimestamp() == null || event.getTimestamp() == null) {
             return Optional.empty();
         }
-        if (!isQuick(analyse.getTimestamp(), event.getTimestamp())) {
+        lastBoardGap = inHandAfter(analyse, event);
+        if (!isQuick(lastBoardGap)) {
             return Optional.empty();
         }
         return Optional.of(new QuickBoard(analyse, event.getTimestamp(), false));
@@ -210,13 +225,43 @@ public final class ScanAnimationGuard {
         unfinished = null;
         drawnAt = null;
         drawnThisOuting = null;
+        putAwayAt = null;
         finishedDraw = null;
+        lastBoardGap = null;
         clearRun();
     }
 
-    static boolean isQuick(Instant analyse, Instant embark) {
-        Duration gap = Duration.between(analyse, embark);
-        return !gap.isNegative() && gap.compareTo(QUICK_BOARD) < 0;
+    /** How long the sampler stayed in hand after {@code Analyse}: until put away, or {@code embark} if sooner. */
+    private Duration inHandAfter(ScanOrganicEvent analyse, EliteLogEvent embark) {
+        Duration board = embark == null ? null : boardGap(analyse, embark);
+        if (putAwayAt == null || putAwayAt.isBefore(analyse.getTimestamp())) {
+            return board;
+        }
+        Duration away = Duration.between(analyse.getTimestamp(), putAwayAt);
+        return board == null || away.compareTo(board) < 0 ? away : board;
+    }
+
+    /** How long the sampler stayed in hand after the latest boarded-after {@code Analyse}; null when none. */
+    public Duration lastBoardGap() {
+        return lastBoardGap;
+    }
+
+    private static Duration boardGap(EliteLogEvent analyse, EliteLogEvent embark) {
+        return boardGap(Duration.between(analyse.getTimestamp(), embark.getTimestamp()),
+                Duration.ofNanos(embark.getReadNanos() - analyse.getReadNanos()));
+    }
+
+    /**
+     * The gap between when the events were read, if the journal's whole-second gap allows it (the true gap is
+     * within a second of that, plus polling delay). Otherwise they were read in one go, e.g. a replay, and only
+     * the journal gap means anything.
+     */
+    static Duration boardGap(Duration journalGap, Duration readGap) {
+        return readGap.minus(journalGap).abs().compareTo(Duration.ofMillis(1200)) <= 0 ? readGap : journalGap;
+    }
+
+    static boolean isQuick(Duration gap) {
+        return gap != null && !gap.isNegative() && gap.compareTo(QUICK_BOARD) < 0;
     }
 
     public static boolean isAnalyse(ScanOrganicEvent so) {

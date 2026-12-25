@@ -15,6 +15,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
@@ -41,6 +43,11 @@ import com.google.gson.JsonSyntaxException;
 public final class LiveJournalMonitor {
 
     private static final Duration POLL_INTERVAL = Duration.ofMillis(500);
+    /**
+     * Released when Windows reports a journal write, so events are read within milliseconds of it (they are
+     * timed by when they were read). The poll interval stays as the fallback.
+     */
+    private final Semaphore journalWritten = new Semaphore(0);
     private Path statusFile;
 
     private WatchService statusWatchService;
@@ -233,7 +240,7 @@ public final class LiveJournalMonitor {
                     pollStatusFileWithRetry();
                 }
 
-                Thread.sleep(POLL_INTERVAL.toMillis());
+                awaitJournalWrite(POLL_INTERVAL);
             } catch (Exception ex) {
                 try {
                     Thread.sleep(POLL_INTERVAL.toMillis());
@@ -243,7 +250,20 @@ public final class LiveJournalMonitor {
         }
     }
 
-    private synchronized void startStatusWatcher(Path journalDir) {
+    /** Waits for the next journal write, at most {@code max}; true when one was reported. */
+    boolean awaitJournalWrite(Duration max) throws InterruptedException {
+        boolean written = journalWritten.tryAcquire(max.toMillis(), TimeUnit.MILLISECONDS);
+        // One read picks up everything written so far.
+        journalWritten.drainPermits();
+        return written;
+    }
+
+    private static boolean isJournalFileName(Path file) {
+        String name = file.getFileName().toString();
+        return name.startsWith("Journal.") && name.endsWith(".log");
+    }
+
+    synchronized void startStatusWatcher(Path journalDir) {
         if (statusWatcherThread != null) {
             return;
         }
@@ -291,6 +311,8 @@ public final class LiveJournalMonitor {
                     Path changed = (Path) ctx;
                     if (changed != null && "Status.json".equalsIgnoreCase(changed.getFileName().toString())) {
                         statusTouched = true;
+                    } else if (isJournalFileName(changed)) {
+                        journalWritten.release();
                     }
                 }
 
