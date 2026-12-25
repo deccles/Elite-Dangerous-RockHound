@@ -31,7 +31,18 @@ public final class SystemMapPipeline {
             Instant epoch,
             boolean freezeBarycentreStars,
             SystemSession session) {
-        return ModelMapTranscriber.build(systemName, bodies, epoch, freezeBarycentreStars, session);
+        return build(systemName, bodies, epoch, freezeBarycentreStars, session, null);
+    }
+
+    /** @param planeHold plane the map is already drawn on, or {@code null} to choose one freely */
+    public static SystemMapModel build(
+            String systemName,
+            Map<Integer, BodyInfo> bodies,
+            Instant epoch,
+            boolean freezeBarycentreStars,
+            SystemSession session,
+            MapPlaneHold planeHold) {
+        return ModelMapTranscriber.build(systemName, bodies, epoch, freezeBarycentreStars, session, planeHold);
     }
 
     public static List<OrbitPolylineWorldXY> rebuildOrbitPolylines(SystemMapModel base,
@@ -104,7 +115,11 @@ public final class SystemMapPipeline {
                 session);
     }
 
-    static int[] chooseProjectionAxes(Map<Integer, BodyInfo> bodies, Map<Integer, double[]> positions) {
+    static int[] chooseProjectionAxes(Map<Integer, BodyInfo> bodies, Map<Integer, double[]> positions,
+            MapPlaneHold planeHold) {
+        if (planeHold != null && planeHold.always()) {
+            return new int[] { planeHold.axis0(), planeHold.axis1() };
+        }
         int a0 = 0;
         int a1 = 1;
         if (bodies == null || positions == null) {
@@ -134,7 +149,7 @@ public final class SystemMapPipeline {
             n++;
         }
         if (n < 3) {
-            return new int[] { a0, a1 };
+            return planeHold != null ? new int[] { planeHold.axis0(), planeHold.axis1() } : new int[] { a0, a1 };
         }
         mx /= n;
         my /= n;
@@ -167,6 +182,12 @@ public final class SystemMapPipeline {
         vy /= n;
         vz /= n;
         double vmax = Math.max(1e-120, Math.max(vx, Math.max(vy, vz)));
+        if (planeHold != null) {
+            double[] variance = { vx, vy, vz };
+            if (variance[planeHold.axis0()] > 0.02 * vmax && variance[planeHold.axis1()] > 0.02 * vmax) {
+                return new int[] { planeHold.axis0(), planeHold.axis1() };
+            }
+        }
         if (vz <= 0.02 * vmax && vx >= 0.02 * vmax && vy >= 0.02 * vmax) {
             a0 = 0;
             a1 = 1;

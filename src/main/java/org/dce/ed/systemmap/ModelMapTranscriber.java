@@ -42,6 +42,16 @@ public final class ModelMapTranscriber {
             Instant epoch,
             boolean freezeBarycentreStars,
             SystemSession session) {
+        return build(systemName, bodies, epoch, freezeBarycentreStars, session, null);
+    }
+
+    static SystemMapModel build(
+            String systemName,
+            Map<Integer, BodyInfo> bodies,
+            Instant epoch,
+            boolean freezeBarycentreStars,
+            SystemSession session,
+            MapPlaneHold planeHold) {
         if (bodies == null || bodies.isEmpty()) {
             return emptyModel(systemName);
         }
@@ -58,7 +68,7 @@ public final class ModelMapTranscriber {
         }
 
         Map<Integer, double[]> positions = positionsFromModel(handle, model, bodies, t);
-        int[] axes = SystemMapPipeline.chooseProjectionAxes(bodies, positions);
+        int[] axes = SystemMapPipeline.chooseProjectionAxes(bodies, positions, planeHold);
         int a0 = axes[0];
         int a1 = axes[1];
 

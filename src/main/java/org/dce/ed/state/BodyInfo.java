@@ -7,7 +7,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.dce.ed.BioColonyDistance;
 import org.dce.ed.exobiology.BioScannerDrawn;
@@ -30,6 +32,25 @@ import org.dce.ed.exobiology.ExobiologyData.PlanetType;
  *  - Predicted biological candidates (computed in SystemState)
  */
 public class BodyInfo {
+
+	/** See {@link #layoutRevision()}. */
+	private static final AtomicLong LAYOUT_REVISION = new AtomicLong();
+
+	/**
+	 * Goes up whenever a field that orbit geometry reads (names, class, parents, distance, orbital elements) changes
+	 * on any body, so results derived from them can be reused until then. A new field read by
+	 * {@code SystemOrbitGeometry} must call {@link #noteLayoutChange} from its setter.
+	 */
+	public static long layoutRevision() {
+		return LAYOUT_REVISION.get();
+	}
+
+	/** Call after the field is written, so that a reader who sees the old revision is outdated by this one. */
+	private static void noteLayoutChange(Object previous, Object current) {
+		if (!Objects.equals(previous, current)) {
+			LAYOUT_REVISION.incrementAndGet();
+		}
+	}
 
 
 	private static String canonBioName(String raw) {
@@ -589,7 +610,9 @@ public class BodyInfo {
 	}
 
 	public void setImmediateParentBodyId(int immediateParentBodyId) {
+		int previous = this.immediateParentBodyId;
 		this.immediateParentBodyId = immediateParentBodyId;
+		noteLayoutChange(previous, this.immediateParentBodyId);
 	}
 
 	public List<String> getJournalParentRefs() {
@@ -597,9 +620,11 @@ public class BodyInfo {
 	}
 
 	public void setJournalParentRefs(List<String> journalParentRefs) {
+		List<String> previous = this.journalParentRefs;
 		this.journalParentRefs = journalParentRefs == null || journalParentRefs.isEmpty()
 				? null
 				: List.copyOf(journalParentRefs);
+		noteLayoutChange(previous, this.journalParentRefs);
 	}
 
 	public String getPlanetClass() {
@@ -1203,11 +1228,15 @@ public class BodyInfo {
 	}
 
 	public void setAtmoOrType(String atmoOrType) {
+		String previous = this.atmoOrType;
 		this.atmoOrType = atmoOrType;
+		noteLayoutChange(previous, this.atmoOrType);
 	}
 
 	public void setAtmosphere(String atmosphere) {
+		String previous = this.atmosphere;
 		this.atmosphere = atmosphere;
+		noteLayoutChange(previous, this.atmosphere);
 	}
 
 	public void setAxialTilt(Double axialTilt) {
@@ -1251,15 +1280,21 @@ public class BodyInfo {
 	}
 
 	public void setBodyId(int bodyId) {
+		int previous = this.bodyId;
 		this.bodyId = bodyId;
+		noteLayoutChange(previous, this.bodyId);
 	}
 
 	public void setBodyName(String name) {
+		String previous = this.name;
 		this.name = name;
+		noteLayoutChange(previous, this.name);
 	}
 
 	public void setBodyShortName(String shortName) {
+		String previous = this.shortName;
 		this.shortName = shortName;
+		noteLayoutChange(previous, this.shortName);
 	}
 
 	public void setDiscoveryCommander(String discoveryCommander) {
@@ -1267,7 +1302,9 @@ public class BodyInfo {
 	}
 
 	public void setDistanceLs(double distanceLs) {
+		double previous = this.distanceLs;
 		this.distanceLs = distanceLs;
+		noteLayoutChange(previous, this.distanceLs);
 	}
 
 	public void setGravityMS(Double gravityMS) {
@@ -1323,11 +1360,15 @@ public class BodyInfo {
 	}
 
 	public void setParentStar(String parentStar) {
+		String previous = this.parentStar;
 		this.parentStar = parentStar;
+		noteLayoutChange(previous, this.parentStar);
 	}
 
 	public void setParentStarBodyId(int parentStarBodyId) {
+		int previous = this.parentStarBodyId;
 		this.parentStarBodyId = parentStarBodyId;
+		noteLayoutChange(previous, this.parentStarBodyId);
 	}
 
 
@@ -1336,7 +1377,9 @@ public class BodyInfo {
 	// ------------------------------------------------------------
 
 	public void setPlanetClass(String planetClass) {
+		String previous = this.planetClass;
 		this.planetClass = planetClass;
+		noteLayoutChange(previous, this.planetClass);
 	}
 
 	public void setTerraformState(String terraformState) {
@@ -1367,11 +1410,15 @@ public class BodyInfo {
 	}
 
 	public void setStarSystem(String starSystem) {
+		String previous = this.starSystem;
 		this.starSystem = starSystem;
+		noteLayoutChange(previous, this.starSystem);
 	}
 
 	public void setStarType(String starType) {
+		String previous = this.starType;
 		this.starType = starType;
+		noteLayoutChange(previous, this.starType);
 	}
 
 	public void setSurfacePressure(Double surfacePressure) {
@@ -1397,14 +1444,18 @@ public class BodyInfo {
 		this.wasMapped = wasMapped;
 	}
 	public void setOrbitalPeriod(Double orbitalPeriod) {
+		Double previous = this.orbitalPeriod;
 		this.orbitalPeriod = orbitalPeriod;
+		noteLayoutChange(previous, this.orbitalPeriod);
 	}
 	public Double getOrbitalPeriod() {
 		return orbitalPeriod;
 	}
 
 	public void setSemiMajorAxisM(Double semiMajorAxisM) {
+		Double previous = this.semiMajorAxisM;
 		this.semiMajorAxisM = semiMajorAxisM;
+		noteLayoutChange(previous, this.semiMajorAxisM);
 	}
 
 	public Double getSemiMajorAxisM() {
@@ -1412,7 +1463,9 @@ public class BodyInfo {
 	}
 
 	public void setEccentricity(Double eccentricity) {
+		Double previous = this.eccentricity;
 		this.eccentricity = eccentricity;
+		noteLayoutChange(previous, this.eccentricity);
 	}
 
 	public Double getEccentricity() {
@@ -1420,7 +1473,9 @@ public class BodyInfo {
 	}
 
 	public void setOrbitalInclination(Double orbitalInclination) {
+		Double previous = this.orbitalInclination;
 		this.orbitalInclination = orbitalInclination;
+		noteLayoutChange(previous, this.orbitalInclination);
 	}
 
 	public Double getOrbitalInclination() {
@@ -1428,7 +1483,9 @@ public class BodyInfo {
 	}
 
 	public void setPeriapsis(Double periapsis) {
+		Double previous = this.periapsis;
 		this.periapsis = periapsis;
+		noteLayoutChange(previous, this.periapsis);
 	}
 
 	public Double getPeriapsis() {
@@ -1436,7 +1493,9 @@ public class BodyInfo {
 	}
 
 	public void setAscendingNode(Double ascendingNode) {
+		Double previous = this.ascendingNode;
 		this.ascendingNode = ascendingNode;
+		noteLayoutChange(previous, this.ascendingNode);
 	}
 
 	public Double getAscendingNode() {
@@ -1444,7 +1503,9 @@ public class BodyInfo {
 	}
 
 	public void setMeanAnomaly(Double meanAnomaly) {
+		Double previous = this.meanAnomaly;
 		this.meanAnomaly = meanAnomaly;
+		noteLayoutChange(previous, this.meanAnomaly);
 	}
 
 	public Double getMeanAnomaly() {
@@ -1452,7 +1513,9 @@ public class BodyInfo {
 	}
 
 	public void setOrbitalEpochMillis(Long orbitalEpochMillis) {
+		Long previous = this.orbitalEpochMillis;
 		this.orbitalEpochMillis = orbitalEpochMillis;
+		noteLayoutChange(previous, this.orbitalEpochMillis);
 	}
 
 	public Long getOrbitalEpochMillis() {
@@ -1464,7 +1527,9 @@ public class BodyInfo {
 	}
 
 	public void setScanBarycentreRow(boolean scanBarycentreRow) {
+		boolean previous = this.scanBarycentreRow;
 		this.scanBarycentreRow = scanBarycentreRow;
+		noteLayoutChange(previous, this.scanBarycentreRow);
 	}
 
 	public boolean isEdsmFssBackfill() {

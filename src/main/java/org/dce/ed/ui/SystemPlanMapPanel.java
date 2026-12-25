@@ -54,6 +54,7 @@ import org.dce.ed.OverlayPreferences;
 import org.dce.ed.state.BodyInfo;
 import org.dce.ed.systemmap.MapViewProjection;
 import org.dce.ed.systemmap.SystemMapClassification;
+import org.dce.ed.systemmap.MapPlaneHold;
 import org.dce.ed.systemmap.SystemMapModel;
 import org.dce.ed.systemmap.SystemMapOrbitStrokePrinter;
 import org.dce.ed.systemmap.SystemMapOrbitStrokePrinter.OrbitStrokeHitInfo;
@@ -197,30 +198,15 @@ public final class SystemPlanMapPanel extends JPanel {
      */
     private static final float MAP_SUBSYSTEM_HUB_RING_MIN_OUTER_GAP_PX = 9.75f;
 
-    /**
-     * When the plotted body id set is unchanged but the layout bbox grows by more than this fraction, scale
-     * {@link #zoomFactor} down proportionally so the map does not stay stuck over-zoomed while scans stream in.
-     */
-    private static final double LAYOUT_GROWTH_ZOOM_OUT_RATIO = 0.06;
+    /** Smaller than any orbit: only one body has a position yet, so no zoom level means anything. */
+    private static final double LAYOUT_NO_EXTENT_METRES = 1.0e6;
 
     /**
-     * Wide-binary fallback: when {@link #capRobBlendForLayoutBlend} applies, core width is capped to
-     * {@code fitSpan / this}. Larger divisor → tighter default layout (higher px/m at zoom 1). {@code 5×(fit/div)}
-     * must stay below {@code fit} (needs div {@code >5}); raise toward ~48 so blended layout can approach ~{@code fit/10}.
+     * While fitting the whole system, the camera ignores shifts smaller than this share of the layout span, so the map
+     * does not twitch on every discovery. Below the 6% margin around the bodies, so none leaves the frame.
      */
-    private static final double LAYOUT_BLEND_CORE_CAP_DIVISOR = 48.0;
-    /**
-     * After non-star hull tightening, layout span is floored to at least this fraction of the fitted span and (when
-     * multiple stars project apart) of the projected star hull — otherwise the centroid can sit between stars while the
-     * fitted window is planet-scale and the map looks empty.
-     */
-    private static final double RNS_TIGHTEN_MIN_FRAC_OF_FIT = 0.055;
-    private static final double RNS_TIGHTEN_MIN_FRAC_OF_STAR_HULL = 0.42;
-    /**
-     * Floor span also uses this fraction of the all-body projected hull so companions mis-tagged as non-stars still
-     * contribute separation (star-only hull would otherwise be ~0 and the map stays empty).
-     */
-    private static final double RNS_TIGHTEN_MIN_FRAC_OF_ALL_BODY_HULL = 0.11;
+    private static final double FIT_RECENTRE_MIN_SPAN_FRACTION = 0.03;
+
     /**
      * {@link #layoutSpanX}/{@link #layoutSpanY} must be at least this × the projected min–max span of <em>all</em> body
      * dots, or scale is computed for a window smaller than where dots actually lie (see debug H12: all dots off-screen
@@ -415,22 +401,19 @@ public final class SystemPlanMapPanel extends JPanel {
     /** True-scale view tilt 0…90° ({@link MapViewProjection}). */
     private int viewTiltDegrees;
 
-    /** When body IDs change (new system / new scan), reset pan & zoom; otherwise keep user zoom across telemetry refreshes. */
+    /** Bodies of the last {@link #setScene}; empty before the first one and after {@link #clearScene()}. */
     private int[] lastSceneBodyIdsSnapshot = new int[0];
-    /**
-     * Last {@link #layoutSpanX}/{@link #layoutSpanY} after {@link #setScene} — used to ease zoom out when the same
-     * body id set’s bounding box grows (scans filling in, new bodies, etc.) without resetting pan.
-     */
-    private double lastSceneLayoutSpanX = 1.0;
-    private double lastSceneLayoutSpanY = 1.0;
-    /** After at least one {@link #setScene} with a laid-out panel size, bbox-growth zoom easing may run. */
-    private boolean lastLayoutZoomEaseReady;
+    private String lastSceneSystemName;
+    /** Camera as the last fit-all left it; see {@link #isShowingWholeSystem()}. */
+    private double wholeSystemZoom = Double.NaN;
+    private double wholeSystemCenterWx = Double.NaN;
+    private double wholeSystemCenterWy = Double.NaN;
 
     /** Next paint runs subsystem centre lock with pause-style centroid fallback (see {@link #syncViewCenterToSubsystemHubAfterOrbitPause}). */
     private boolean pendingSubsystemCenterPauseResync;
 
     /**
-     * Last plot size when {@link #zoomEssentiallyAtMinFit()} — used so {@link #snapViewCenterToSystemCentroidWorld} runs
+     * Last plot size when {@link #zoomEssentiallyAtMinFit()} — used so {@link #centreViewOnAllDots} runs
      * on resize at min zoom only, not every paint (which overwrote wheel-driven {@link #viewCenterWx}/{@link #viewCenterWy}).
      */
     private int lastMinZoomSnapPaintW = -1;
@@ -561,6 +544,7 @@ public final class SystemPlanMapPanel extends JPanel {
             repaint();
             return;
         }
+        HeldView heldView = isShowingWholeSystem() ? null : captureHeldView();
         int anchorBodyId = resolveViewTiltAnchorBodyId();
         double offsetWx = 0.0;
         double offsetWy = 0.0;
@@ -579,11 +563,15 @@ public final class SystemPlanMapPanel extends JPanel {
                 viewCenterWy = anchorNew[1] + offsetWy;
             }
         } else if (MAP_AUTO_VIEW_PAN && zoomEssentiallyAtMinFit()) {
-            snapViewCenterToSystemCentroidWorld();
+            centreViewOnAllDots();
         }
         lastOrbitRebuildKey = Long.MIN_VALUE;
         rebuildOrbitPolylines(true, true);
         refreshTrueScaleLayoutSpansFromView();
+        if (heldView != null && getWidth() > 0 && getHeight() > 0) {
+            restoreHeldScale(heldView, getWidth() - 2.0 * PAD,
+                    Math.max(88, getHeight() - MAP_BOTTOM_INSET) - 2.0 * PAD);
+        }
         repaint();
     }
 
@@ -800,9 +788,6 @@ public final class SystemPlanMapPanel extends JPanel {
         mapProjA0 = 0;
         mapProjA1 = 1;
         lastSceneBodyIdsSnapshot = new int[0];
-        lastSceneLayoutSpanX = 1.0;
-        lastSceneLayoutSpanY = 1.0;
-        lastLayoutZoomEaseReady = false;
         orbitLines = Collections.emptyList();
         subsystemHubLumpBodyIds = Collections.emptySet();
         orbitGeomBodies = null;
@@ -907,6 +892,128 @@ public final class SystemPlanMapPanel extends JPanel {
         }
     }
 
+    /** False for the first scene and after a jump, when the map must be framed from scratch. */
+    private boolean isSameSystemAsLastScene(Map<Integer, BodyInfo> bodies, String systemName) {
+        if (lastSceneBodyIdsSnapshot.length == 0 || dots.isEmpty() || bodies == null) {
+            return false;
+        }
+        if (systemName != null && lastSceneSystemName != null) {
+            return systemName.equalsIgnoreCase(lastSceneSystemName);
+        }
+        for (int id : lastSceneBodyIdsSnapshot) {
+            if (!bodies.containsKey(Integer.valueOf(id))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * True while the camera is where the last fit-all left it, or zoomed right out, and nothing is flying it elsewhere.
+     * Only then may a refresh move it; any other view was chosen by the player.
+     */
+    private boolean isShowingWholeSystem() {
+        if (subsystemProximityHopActive) {
+            return false;
+        }
+        if (Math.max(layoutSpanX, layoutSpanY) < LAYOUT_NO_EXTENT_METRES) {
+            return true;
+        }
+        return zoomEssentiallyAtMinFit() || (zoomFactor == wholeSystemZoom && viewCenterWx == wholeSystemCenterWx
+                && viewCenterWy == wholeSystemCenterWy);
+    }
+
+    /**
+     * What must survive a refresh of a view the player chose. Scales are pixels per metre rather than
+     * {@link #zoomFactor}, whose meaning changes with {@link #layoutSpanX}/{@link #layoutSpanY} as bodies arrive.
+     *
+     * @param hopScales   scales at the start, middle and end of a camera hop in progress
+     * @param dotsInView  bodies on screen, at the world coordinates they had
+     */
+    private record HeldView(double scale, double[] hopScales, List<BodyDot> dotsInView) {
+    }
+
+    private HeldView captureHeldView() {
+        double scale = computeScalePixelsPerWorldMetre();
+        double availW = getWidth() - 2.0 * PAD;
+        double availH = Math.max(88, getHeight() - MAP_BOTTOM_INSET) - 2.0 * PAD;
+        double[] hopScales = new double[3];
+        if (subsystemProximityHopActive) {
+            hopScales[0] = mapPlotScaleForZoom(subHopZ0, availW, availH, layoutSpanX, layoutSpanY);
+            hopScales[1] = mapPlotScaleForZoom(subHopZ1, availW, availH, layoutSpanX, layoutSpanY);
+            hopScales[2] = mapPlotScaleForZoom(subHopZ2, availW, availH, layoutSpanX, layoutSpanY);
+        }
+        List<BodyDot> inView = new ArrayList<>();
+        for (BodyDot d : dots) {
+            if (Math.abs(d.wx - viewCenterWx) * scale <= availW * 0.5
+                    && Math.abs(d.wy - viewCenterWy) * scale <= availH * 0.5) {
+                inView.add(d);
+            }
+        }
+        return new HeldView(scale, hopScales, inView);
+    }
+
+    private void restoreHeldScale(HeldView held, double availW, double availH) {
+        zoomFactor = zoomFactorForPlotScale(held.scale(), zoomFactor, availW, availH);
+        if (subsystemProximityHopActive) {
+            subHopZ0 = zoomFactorForPlotScale(held.hopScales()[0], subHopZ0, availW, availH);
+            subHopZ1 = zoomFactorForPlotScale(held.hopScales()[1], subHopZ1, availW, availH);
+            subHopZ2 = zoomFactorForPlotScale(held.hopScales()[2], subHopZ2, availW, availH);
+        }
+    }
+
+    private double zoomFactorForPlotScale(double plotScale, double fallback, double availW, double availH) {
+        if (!Double.isFinite(plotScale) || plotScale <= 0.0) {
+            return fallback;
+        }
+        /* Scale never falls as zoom rises, so halve the (logarithmic) zoom range until it is pinned down. */
+        double lo = Math.log(zoomMinFit);
+        double hi = Math.log(ZOOM_MAX);
+        for (int i = 0; i < 60; i++) {
+            double mid = (lo + hi) * 0.5;
+            if (mapPlotScaleForZoom(Math.exp(mid), availW, availH, layoutSpanX, layoutSpanY) < plotScale) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        return clamp(Math.exp(hi), zoomMinFit, ZOOM_MAX);
+    }
+
+    /**
+     * A scan can shift the coordinates of everything on screen (a barycentre becomes known, say). Shift the camera with
+     * the pinned hub, or else with the body whose move is the median of those in view, so one body jumping from an
+     * estimated to a real position does not drag the view along.
+     */
+    private void followHeldBodies(HeldView held) {
+        List<double[]> moves = new ArrayList<>();
+        double[] hubMove = null;
+        for (BodyDot before : held.dotsInView()) {
+            BodyDot after = findBodyDot(before.bodyId);
+            if (after == null) {
+                continue;
+            }
+            double[] move = { after.wx - before.wx, after.wy - before.wy };
+            moves.add(move);
+            if (before.bodyId == subsystemScreenLockHubId) {
+                hubMove = move;
+            }
+        }
+        if (moves.isEmpty()) {
+            return;
+        }
+        moves.sort(Comparator.comparingDouble(m -> Math.hypot(m[0], m[1])));
+        double[] move = hubMove != null ? hubMove : moves.get((moves.size() - 1) / 2);
+        viewCenterWx += move[0];
+        viewCenterWy += move[1];
+        subHopX0 += move[0];
+        subHopX1 += move[0];
+        subHopX2 += move[0];
+        subHopY0 += move[1];
+        subHopY1 += move[1];
+        subHopY2 += move[1];
+    }
+
     /**
      * @param positions body centre positions in metres (same frame as {@link org.dce.ed.util.SystemOrbitGeometry})
      * @param shipM       commander position metres, or {@code null} if unknown
@@ -943,6 +1050,12 @@ public final class SystemPlanMapPanel extends JPanel {
             SystemSession session) {
         mapSession = session;
 
+        String mapSystemName = resolveMapSystemName(bodies);
+        boolean newSystem = !isSameSystemAsLastScene(bodies, mapSystemName);
+        boolean wasAtMinFit = !newSystem && zoomEssentiallyAtMinFit();
+        HeldView heldView = newSystem || isShowingWholeSystem() ? null : captureHeldView();
+        MapPlaneHold planeHold = newSystem ? null : new MapPlaneHold(mapProjA0, mapProjA1, heldView != null);
+
         dots.clear();
         this.anchorBodyId = anchorBodyId;
         this.highlightNearBodyId = highlightNearBodyId;
@@ -958,9 +1071,8 @@ public final class SystemPlanMapPanel extends JPanel {
         }
 
         if (!sceneEmpty) {
-            String mapSystemName = resolveMapSystemName(bodies);
             mapModel = SystemMapPipeline.build(mapSystemName, bodies, orbitPositionEpoch,
-                    freezeBarycentreStarsDuringPlayback(), mapSession);
+                    freezeBarycentreStarsDuringPlayback(), mapSession, planeHold);
             positions = new java.util.HashMap<>(mapModel.positionsMetres());
             mapProjA0 = mapModel.projectionAxis0();
             mapProjA1 = mapModel.projectionAxis1();
@@ -1059,128 +1171,87 @@ public final class SystemPlanMapPanel extends JPanel {
             lastOrbitRebuildKey = Long.MIN_VALUE;
         }
 
-        int[] sceneIdsSorted = null;
-        boolean sameBodyIdSet = false;
         if (!sceneEmpty && !dots.isEmpty()) {
             Bounds bb = computeBounds(dots,
                     shipKnown ? shipWx : Double.NaN,
                     shipKnown ? shipWy : Double.NaN);
-            Bounds bbDots = computeBoundsDotsOnly(dots);
-            double[] spans = layoutFitSpansAndRobust(dots, bb, bbDots);
-            double fitSpanX = spans[0];
-            double fitSpanY = spans[1];
-            double robRawX = spans[2];
-            double robRawY = spans[3];
-            double robBlendX = spans[4];
-            double robBlendY = spans[5];
             layoutSpanX = Math.max(1.0, layoutSpanAxisMetres(bb.minX, bb.maxX));
             layoutSpanY = Math.max(1.0, layoutSpanAxisMetres(bb.minY, bb.maxY));
-            MapLayoutSpanPick layoutPick = new MapLayoutSpanPick(layoutSpanX, layoutSpanY, false, 0.0, 0.0);
             double dotHullX = layoutHullSpanMetresPreferCluster(dots, true);
             double dotHullY = layoutHullSpanMetresPreferCluster(dots, false);
-            boolean hullSpanRaised = false;
             if (dotHullX > 1.0) {
-                double needX = dotHullX * LAYOUT_MIN_OVER_ALL_DOT_HULL;
-                if (needX > layoutSpanX * 1.0000001) {
-                    hullSpanRaised = true;
-                }
-                layoutSpanX = Math.max(layoutSpanX, needX);
+                layoutSpanX = Math.max(layoutSpanX, dotHullX * LAYOUT_MIN_OVER_ALL_DOT_HULL);
             }
             if (dotHullY > 1.0) {
-                double needY = dotHullY * LAYOUT_MIN_OVER_ALL_DOT_HULL;
-                if (needY > layoutSpanY * 1.0000001) {
-                    hullSpanRaised = true;
-                }
-                layoutSpanY = Math.max(layoutSpanY, needY);
+                layoutSpanY = Math.max(layoutSpanY, dotHullY * LAYOUT_MIN_OVER_ALL_DOT_HULL);
             }
-            sceneIdsSorted = new int[dots.size()];
+            int[] sceneIdsSorted = new int[dots.size()];
             for (int i = 0; i < dots.size(); i++) {
                 sceneIdsSorted[i] = dots.get(i).bodyId;
             }
             Arrays.sort(sceneIdsSorted);
-            sameBodyIdSet = Arrays.equals(sceneIdsSorted, lastSceneBodyIdsSnapshot);
-            if (!sameBodyIdSet) {
+            lastSceneBodyIdsSnapshot = sceneIdsSorted;
+            lastSceneSystemName = mapSystemName;
+            if (newSystem) {
                 cancelSubsystemProximityHop();
-                lastSceneBodyIdsSnapshot = Arrays.copyOf(sceneIdsSorted, sceneIdsSorted.length);
                 mapPanDragActive = false;
                 measureDragActive = false;
-                /* New bodies (FSS discovery, etc.): fit-all zoom and centre even when manual pan mode is on. */
-                zoomFactor = 1.0;
                 prevProximityHighlightBodyId = null;
-                lastLayoutZoomEaseReady = false;
-                if (hullSpanRaised) {
-                    Bounds bbD = computeBoundsDotsOnly(dots);
-                    if (Double.isFinite(bbD.minX) && Double.isFinite(bbD.maxX) && Double.isFinite(bbD.minY)
-                            && Double.isFinite(bbD.maxY) && bbD.minX <= bbD.maxX && bbD.minY <= bbD.maxY) {
-                        viewCenterWx = (bbD.minX + bbD.maxX) * 0.5;
-                        viewCenterWy = (bbD.minY + bbD.maxY) * 0.5;
-                    }
-                } else {
-                    applyClusterAwareViewCenter(bb, fitSpanX, fitSpanY, robRawX, robRawY, robBlendX, robBlendY,
-                            spans[6], spans[7], dots);
-                    /*
-                     * When the hull tighten + floor still leaves a planet-scale window (not floored back to binary scale),
-                     * the all-body robust centre can sit in empty space — use the non-star mean. When floored, cluster centre
-                     * matches the wider span. {@link #snapViewCenterToSystemCentroidWorld} applies the same rule.
-                     */
-                    if (layoutPick.useNonStarCentroid()) {
-                        double[] nsMean = dotArithmeticMeanWorldXYNonStars(dots);
-                        if (Double.isFinite(nsMean[0]) && Double.isFinite(nsMean[1])) {
-                            viewCenterWx = nsMean[0];
-                            viewCenterWy = nsMean[1];
-                        }
-                    }
-                }
-                if (mapModel != null && mapModel.classification().wideBinary()) {
-                    double[] bary = wideBinaryStellarCentroidWorldXY(dots);
-                    if (Double.isFinite(bary[0]) && Double.isFinite(bary[1])) {
-                        viewCenterWx = bary[0];
-                        viewCenterWy = bary[1];
-                    }
-                }
-            } else if (hullSpanRaised && MAP_AUTO_VIEW_PAN) {
-                Bounds bbD = computeBoundsDotsOnly(dots);
-                if (Double.isFinite(bbD.minX) && Double.isFinite(bbD.maxX) && Double.isFinite(bbD.minY)
-                        && Double.isFinite(bbD.maxY) && bbD.minX <= bbD.maxX && bbD.minY <= bbD.maxY) {
-                    viewCenterWx = (bbD.minX + bbD.maxX) * 0.5;
-                    viewCenterWy = (bbD.minY + bbD.maxY) * 0.5;
-                }
+            }
+            if (heldView == null) {
+                /* Fit all: a new system, or more data for a system the player is still viewing whole. */
+                zoomFactor = 1.0;
             }
         } else if (sceneEmpty || dots.isEmpty()) {
             layoutSpanX = 1.0;
             layoutSpanY = 1.0;
             zoomMinFit = ZOOM_MIN_ABSOLUTE_FLOOR;
+            /* No scale to hold on to: frame the next scene from scratch. */
+            lastSceneBodyIdsSnapshot = new int[0];
         }
 
         rebuildOrbitPolylines(true, true);
         expandLayoutSpansForOrbitPolylines();
-        if (!sceneEmpty && !dots.isEmpty() && bodies != null) {
+        boolean plotted = !sceneEmpty && !dots.isEmpty();
+        int pw = getWidth();
+        int ph = getHeight();
+        if (pw > 0 && ph > 0 && plotted) {
+            int plotHScene = Math.max(88, ph - MAP_BOTTOM_INSET);
+            double aw = pw - 2.0 * PAD;
+            double ah = plotHScene - 2.0 * PAD;
+            inflateLayoutSpansUntilZoomMinFitAtMostOne(aw, ah);
+            if (heldView != null) {
+                restoreHeldScale(heldView, aw, ah);
+            } else if (wasAtMinFit) {
+                zoomFactor = zoomMinFit;
+            }
+            zoomFactor = clamp(zoomFactor, zoomMinFit, ZOOM_MAX);
+        }
+        if (plotted) {
+            if (heldView != null) {
+                if (!orbitPlaybackActive) {
+                    followHeldBodies(heldView);
+                }
+            } else {
+                double fromWx = viewCenterWx;
+                double fromWy = viewCenterWy;
+                centreViewOnAllDots();
+                if (!newSystem && Math.abs(viewCenterWx - fromWx) <= layoutSpanX * FIT_RECENTRE_MIN_SPAN_FRACTION
+                        && Math.abs(viewCenterWy - fromWy) <= layoutSpanY * FIT_RECENTRE_MIN_SPAN_FRACTION) {
+                    viewCenterWx = fromWx;
+                    viewCenterWy = fromWy;
+                }
+                wholeSystemZoom = zoomFactor;
+                wholeSystemCenterWx = viewCenterWx;
+                wholeSystemCenterWy = viewCenterWy;
+            }
+            /* Last, so a hop starts from the view this refresh leaves on screen. */
             if (MAP_AUTO_VIEW_PAN) {
                 maybeStartSubsystemProximityHop(highlightNearBodyId, bodies, orbitPlaybackActive);
             }
             prevProximityHighlightBodyId = highlightNearBodyId;
         } else {
             prevProximityHighlightBodyId = null;
-        }
-        int pw = getWidth();
-        int ph = getHeight();
-        if (pw > 0 && ph > 0 && !sceneEmpty && !dots.isEmpty()) {
-            int plotHScene = Math.max(88, ph - MAP_BOTTOM_INSET);
-            double aw = pw - 2.0 * PAD;
-            double ah = plotHScene - 2.0 * PAD;
-            inflateLayoutSpansUntilZoomMinFitAtMostOne(aw, ah);
-            if (MAP_AUTO_VIEW_PAN && lastLayoutZoomEaseReady && sameBodyIdSet && sceneIdsSorted != null
-                    && sceneIdsSorted.length > 0) {
-                double prevM = Math.max(lastSceneLayoutSpanX, lastSceneLayoutSpanY);
-                double nextM = Math.max(layoutSpanX, layoutSpanY);
-                if (prevM >= 1.0 && nextM > prevM * (1.0 + LAYOUT_GROWTH_ZOOM_OUT_RATIO)) {
-                    zoomFactor *= prevM / nextM;
-                }
-            }
-            zoomFactor = clamp(zoomFactor, zoomMinFit, ZOOM_MAX);
-            lastSceneLayoutSpanX = layoutSpanX;
-            lastSceneLayoutSpanY = layoutSpanY;
-            lastLayoutZoomEaseReady = true;
         }
         repaint();
     }
@@ -2504,13 +2575,6 @@ public final class SystemPlanMapPanel extends JPanel {
         if (orbitLines == null || orbitLines.isEmpty()) {
             return;
         }
-        /*
-         * At subsystem zoom, keep tight layout spans so moon mutual orbits stay visible on screen. Full setScene
-         * otherwise expands to heliocentric rings and shrinks local strokes below visibility (pause/stop regressions).
-         */
-        if (zoomFactor >= ZOOM_SUBSYSTEM_CENTER_LOCK - 1e-6) {
-            return;
-        }
         double minX = Double.POSITIVE_INFINITY;
         double maxX = Double.NEGATIVE_INFINITY;
         double minY = Double.POSITIVE_INFINITY;
@@ -3274,7 +3338,7 @@ public final class SystemPlanMapPanel extends JPanel {
             nudgeViewCenterTowardSystemCentroidOnWheel(scaleNew);
         }
         if (MAP_AUTO_VIEW_PAN && !orbitPlaybackActive && zoomEssentiallyAtMinFit()) {
-            snapViewCenterToSystemCentroidWorld();
+            centreViewOnAllDots();
         }
         // Orbit stroke rebuild runs in paintComponent (one rebuild per visible frame, not per wheel notch).
         repaint();
@@ -3285,55 +3349,14 @@ public final class SystemPlanMapPanel extends JPanel {
         return zoomFactor <= zoomMinFit + 1e-7 * Math.max(1.0, Math.abs(zoomMinFit));
     }
 
-    /**
-     * Sets view centre to the midpoint of the same padded bounds as {@link #computeBounds} (layout framing), not the
-     * arithmetic mean of dots — wide / binary systems stay centred between branches instead of pulled into one cluster.
-     */
-    private void snapViewCenterToSystemCentroidWorld() {
-        if (dots.isEmpty()) {
-            return;
+    /** Centres the view on the box around every body, so {@code zoomFactor} 1 shows them all. */
+    private void centreViewOnAllDots() {
+        Bounds all = computeBoundsDotsOnly(dots);
+        if (Double.isFinite(all.minX) && Double.isFinite(all.maxX) && Double.isFinite(all.minY)
+                && Double.isFinite(all.maxY) && all.minX <= all.maxX && all.minY <= all.maxY) {
+            viewCenterWx = (all.minX + all.maxX) * 0.5;
+            viewCenterWy = (all.minY + all.maxY) * 0.5;
         }
-        Bounds bb = computeBounds(dots, shipKnown ? shipWx : Double.NaN, shipKnown ? shipWy : Double.NaN);
-        Bounds bbDots = computeBoundsDotsOnly(dots);
-        double[] spans = layoutFitSpansAndRobust(dots, bb, bbDots);
-        MapLayoutSpanPick pick = pickMapLayoutSpans(dots, spans[0], spans[1], spans[4], spans[5]);
-        double lsx = pick.layoutSpanX();
-        double lsy = pick.layoutSpanY();
-        double dhx = layoutHullSpanMetresPreferCluster(dots, true);
-        double dhy = layoutHullSpanMetresPreferCluster(dots, false);
-        boolean hullSpanRaised = false;
-        if (dhx > 1.0) {
-            double needX = dhx * LAYOUT_MIN_OVER_ALL_DOT_HULL;
-            if (needX > lsx * 1.0000001) {
-                hullSpanRaised = true;
-            }
-            lsx = Math.max(lsx, needX);
-        }
-        if (dhy > 1.0) {
-            double needY = dhy * LAYOUT_MIN_OVER_ALL_DOT_HULL;
-            if (needY > lsy * 1.0000001) {
-                hullSpanRaised = true;
-            }
-            lsy = Math.max(lsy, needY);
-        }
-        if (hullSpanRaised) {
-            if (Double.isFinite(bbDots.minX) && Double.isFinite(bbDots.maxX) && Double.isFinite(bbDots.minY)
-                    && Double.isFinite(bbDots.maxY) && bbDots.minX <= bbDots.maxX && bbDots.minY <= bbDots.maxY) {
-                viewCenterWx = (bbDots.minX + bbDots.maxX) * 0.5;
-                viewCenterWy = (bbDots.minY + bbDots.maxY) * 0.5;
-            }
-        } else {
-            applyClusterAwareViewCenter(bb, spans[0], spans[1], spans[2], spans[3], spans[4], spans[5], spans[6],
-                    spans[7], dots);
-            if (pick.useNonStarCentroid()) {
-                double[] nsMean = dotArithmeticMeanWorldXYNonStars(dots);
-                if (Double.isFinite(nsMean[0]) && Double.isFinite(nsMean[1])) {
-                    viewCenterWx = nsMean[0];
-                    viewCenterWy = nsMean[1];
-                }
-            }
-        }
-        subsystemScreenLockHubId = -1;
     }
 
     private static double clamp(double v, double lo, double hi) {
@@ -3448,7 +3471,7 @@ public final class SystemPlanMapPanel extends JPanel {
             double spanY = layoutSpanY;
             if (MAP_AUTO_VIEW_PAN && !orbitPlaybackActive && zoomEssentiallyAtMinFit()) {
                 if (lastMinZoomSnapPaintW >= 0 && (w != lastMinZoomSnapPaintW || h != lastMinZoomSnapPaintH)) {
-                    snapViewCenterToSystemCentroidWorld();
+                    centreViewOnAllDots();
                 }
                 lastMinZoomSnapPaintW = w;
                 lastMinZoomSnapPaintH = h;
@@ -6518,102 +6541,6 @@ public final class SystemPlanMapPanel extends JPanel {
         return new Bounds(minX - padM, maxX + padM, minY - padM, maxY + padM);
     }
 
-    /**
-     * Padded bounds from non-star body dots only — binary primaries often sit far outside the map planet/moon
-     * cluster; using their separation for {@code scaleFit} makes wheel zoom imperceptible.
-     */
-    private static Bounds computeBoundsDotsOnlyNonStars(List<BodyDot> dots) {
-        double minX = Double.POSITIVE_INFINITY;
-        double maxX = Double.NEGATIVE_INFINITY;
-        double minY = Double.POSITIVE_INFINITY;
-        double maxY = Double.NEGATIVE_INFINITY;
-        int n = 0;
-        if (dots != null) {
-            for (BodyDot d : dots) {
-                if (d == null || d.star || !Double.isFinite(d.wx) || !Double.isFinite(d.wy)) {
-                    continue;
-                }
-                minX = Math.min(minX, d.wx);
-                maxX = Math.max(maxX, d.wx);
-                minY = Math.min(minY, d.wy);
-                maxY = Math.max(maxY, d.wy);
-                n++;
-            }
-        }
-        if (n <= 0 || !Double.isFinite(minX) || !Double.isFinite(maxX) || !Double.isFinite(minY) || !Double.isFinite(maxY)
-                || minX > maxX || minY > maxY) {
-            return null;
-        }
-        double spanW = maxX - minX;
-        double spanH = maxY - minY;
-        double padM = Math.max(spanW, spanH) * 0.06 + 1e3;
-        return new Bounds(minX - padM, maxX + padM, minY - padM, maxY + padM);
-    }
-
-    /**
-     * {@code [fitSpanX, fitSpanY, rob10x, rob10y, robBlendX, robBlendY, narrowX, narrowY]} for layout scale and logs.
-     * {@code robBlend} widens the percentile window when 10–90 collapses so {@link #blendLayoutSpanForFit} can still
-     * separate a distant outlier from a tight map core.
-     */
-    private static double[] layoutFitSpansAndRobust(List<BodyDot> dots, Bounds bbAll, Bounds bbDots) {
-        double fullX = layoutSpanAxisMetres(bbAll.minX, bbAll.maxX);
-        double fullY = layoutSpanAxisMetres(bbAll.minY, bbAll.maxY);
-        double dx = layoutSpanAxisMetres(bbDots.minX, bbDots.maxX);
-        double dy = layoutSpanAxisMetres(bbDots.minY, bbDots.maxY);
-        double fitX = Math.min(fullX, dx);
-        double fitY = Math.min(fullY, dy);
-        Bounds ns = computeBoundsDotsOnlyNonStars(dots);
-        if (ns != null) {
-            fitX = Math.min(fitX, layoutSpanAxisMetres(ns.minX, ns.maxX));
-            fitY = Math.min(fitY, layoutSpanAxisMetres(ns.minY, ns.maxY));
-        }
-        double r10x = robustPercentileSpanRawMetresPct(dots, true, 10, 90);
-        double r10y = robustPercentileSpanRawMetresPct(dots, false, 10, 90);
-        double rbx = widenRobustSpanIfFlat(dots, true, r10x);
-        double rby = widenRobustSpanIfFlat(dots, false, r10y);
-        /*
-         * All-body robust spans often remain ~70–100% of the padded fit span in true binaries (two stellar outliers +
-         * long planet chains), so blendLayoutSpanForFit's "core < full/3" rule never fires. Non-star percentile bands
-         * (tight to wide) capture planet/moon structure without both stars; we take the smallest positive band that is
-         * still below the widened robust span so blend can shrink layout toward a zoomable core.
-         */
-        double narrowX = minPositiveFinite(nonStarRobustPercentileSpanRawMetresPct(dots, true, 25, 75),
-                nonStarRobustPercentileSpanRawMetresPct(dots, true, 40, 60),
-                nonStarRobustPercentileSpanRawMetresPct(dots, true, 45, 55));
-        double narrowY = minPositiveFinite(nonStarRobustPercentileSpanRawMetresPct(dots, false, 25, 75),
-                nonStarRobustPercentileSpanRawMetresPct(dots, false, 40, 60),
-                nonStarRobustPercentileSpanRawMetresPct(dots, false, 45, 55));
-        if (narrowX > 0.0 && narrowX < rbx) {
-            rbx = narrowX;
-        }
-        if (narrowY > 0.0 && narrowY < rby) {
-            rby = narrowY;
-        }
-        rbx = capRobBlendForLayoutBlend(fitX, rbx);
-        rby = capRobBlendForLayoutBlend(fitY, rby);
-        return new double[] { fitX, fitY, r10x, r10y, rbx, rby, narrowX, narrowY };
-    }
-
-    /**
-     * {@link #blendLayoutSpanForFit} only returns a span smaller than {@code fitSpan} when {@code robustRaw*5 < fitSpan}
-     * and {@code robustRaw < fitSpan/3}. Wide binaries often yield a "core" ~70–90% of {@code fitSpan}, so the blend
-     * step leaves layout at the full Gm-scale and wheel zoom looks broken. When {@code 5*robBlend >= fitSpan}, cap the
-     * core toward {@code fitSpan / LAYOUT_BLEND_CORE_CAP_DIVISOR} so {@code min(fit, 5*core)} can approach
-     * {@code fit/5} (see constant) and scale/zoom are usable on wide binaries.
-     */
-    private static double capRobBlendForLayoutBlend(double fitSpan, double robBlend) {
-        if (!Double.isFinite(fitSpan) || fitSpan <= 0.0) {
-            return robBlend;
-        }
-        if (!Double.isFinite(robBlend) || robBlend <= 0.0) {
-            return robBlend;
-        }
-        if (robBlend * 5.0 < fitSpan * (1.0 - 1e-12)) {
-            return robBlend;
-        }
-        return Math.min(robBlend, fitSpan / LAYOUT_BLEND_CORE_CAP_DIVISOR);
-    }
-
     private static double widenRobustSpanIfFlat(List<BodyDot> dots, boolean horizontal, double r10) {
         if (r10 > 0.0) {
             return r10;
@@ -6648,83 +6575,6 @@ public final class SystemPlanMapPanel extends JPanel {
             return 0.0;
         }
         return Math.max(0.0, maxV - minV);
-    }
-
-    /** Min–max span on star dots only (projected map coordinates, metres). */
-    private static double rawDotProjectedMinMaxSpanMetresStarsOnly(List<BodyDot> dots, boolean horizontal) {
-        double minV = Double.POSITIVE_INFINITY;
-        double maxV = Double.NEGATIVE_INFINITY;
-        if (dots == null) {
-            return 0.0;
-        }
-        for (BodyDot d : dots) {
-            if (d == null || !d.star) {
-                continue;
-            }
-            double v = horizontal ? d.wx : d.wy;
-            if (!Double.isFinite(v)) {
-                continue;
-            }
-            minV = Math.min(minV, v);
-            maxV = Math.max(maxV, v);
-        }
-        if (!Double.isFinite(minV) || !Double.isFinite(maxV) || minV > maxV) {
-            return 0.0;
-        }
-        return Math.max(0.0, maxV - minV);
-    }
-
-    /**
-     * Percentile span on non-star body dots only (same rules as {@link #robustPercentileSpanRawMetresPct}). In
-     * binaries, all-dot percentiles stay almost as wide as the stellar separation; the inner planet/moon band is much
-     * tighter and makes a better {@link #blendLayoutSpanForFit} “core” so wheel zoom is visible.
-     */
-    private static double nonStarRobustPercentileSpanRawMetresPct(List<BodyDot> dots, boolean horizontal, int pLoPct,
-            int pHiPct) {
-        if (dots == null || dots.isEmpty() || pLoPct < 0 || pHiPct > 100 || pLoPct >= pHiPct) {
-            return 0.0;
-        }
-        int n = 0;
-        for (BodyDot d : dots) {
-            if (d != null && !d.star && Double.isFinite(d.wx) && Double.isFinite(d.wy)) {
-                n++;
-            }
-        }
-        if (n < 4) {
-            return 0.0;
-        }
-        double[] v = new double[n];
-        int j = 0;
-        for (BodyDot d : dots) {
-            if (d == null || d.star || !Double.isFinite(d.wx) || !Double.isFinite(d.wy)) {
-                continue;
-            }
-            v[j++] = horizontal ? d.wx : d.wy;
-        }
-        Arrays.sort(v);
-        if (n < 8) {
-            return Math.max(0.0, v[n - 1] - v[0]);
-        }
-        int lo = (n - 1) * pLoPct / 100;
-        int hi = (n - 1) * pHiPct / 100;
-        if (hi <= lo) {
-            return Math.max(0.0, v[n - 1] - v[0]);
-        }
-        return Math.max(0.0, v[hi] - v[lo]);
-    }
-
-    private static double minPositiveFinite(double a, double b, double c) {
-        double m = Double.POSITIVE_INFINITY;
-        if (Double.isFinite(a) && a > 0.0) {
-            m = Math.min(m, a);
-        }
-        if (Double.isFinite(b) && b > 0.0) {
-            m = Math.min(m, b);
-        }
-        if (Double.isFinite(c) && c > 0.0) {
-            m = Math.min(m, c);
-        }
-        return m < Double.POSITIVE_INFINITY ? m : 0.0;
     }
 
     /** Positive finite layout span (m) from bounds; never NaN so {@code scaleFit} stays valid for binary / wide maps. */
@@ -6773,132 +6623,6 @@ public final class SystemPlanMapPanel extends JPanel {
     }
 
     /**
-     * Midpoint of the same robust band as {@link #robustPercentileSpanRawMetres} (10th–90th when enough samples), else
-     * min–max midpoint — pairs with {@link #blendLayoutSpanForFit} when the layout span is tightened to that band.
-     */
-    private static double robustPercentileMidMetres(List<BodyDot> dots, boolean horizontal) {
-        if (dots == null || dots.isEmpty()) {
-            return 0.0;
-        }
-        int n = dots.size();
-        double[] v = new double[n];
-        for (int i = 0; i < n; i++) {
-            BodyDot d = dots.get(i);
-            v[i] = horizontal ? d.wx : d.wy;
-        }
-        Arrays.sort(v);
-        if (n < 8) {
-            return (v[0] + v[n - 1]) * 0.5;
-        }
-        int lo = (n - 1) * 10 / 100;
-        int hi = (n - 1) * 90 / 100;
-        return (v[lo] + v[hi]) * 0.5;
-    }
-
-    /**
-     * When {@link #blendLayoutSpanForFit} uses the tight (robust-core) branch, the fitted span is much smaller than the
-     * padded full bbox — centring on the full bbox would leave all dots off-screen. Use the robust band midpoint on
-     * each axis where that branch applies; otherwise keep the padded-bounds centre (binary / wide systems).
-     */
-    private void applyClusterAwareViewCenter(Bounds bb, double refSpanX, double refSpanY, double robRawX,
-            double robRawY, double robBlendX, double robBlendY, double narrowX, double narrowY, List<BodyDot> dots) {
-        boolean tightX = tightLayoutAxis(refSpanX, robBlendX);
-        boolean tightY = tightLayoutAxis(refSpanY, robBlendY);
-        boolean degenerateRob = robRawX <= 0.0 && robRawY <= 0.0;
-        double ncx;
-        double ncy;
-        if (degenerateRob) {
-            /*
-             * 10th–90th band has zero width on both axes (many bodies share map coordinates) while padded bbox is
-             * still huge — (min+max)/2 sits in empty space between binary components; use the population mean instead.
-             */
-            double[] m = dotArithmeticMeanWorldXY(dots);
-            ncx = m[0];
-            ncy = m[1];
-        } else {
-            ncx = tightX ? robustPercentileMidMetres(dots, true) : (bb.minX + bb.maxX) * 0.5;
-            ncy = tightY ? robustPercentileMidMetres(dots, false) : (bb.minY + bb.maxY) * 0.5;
-        }
-        if (Double.isFinite(ncx) && Double.isFinite(ncy)) {
-            viewCenterWx = ncx;
-            viewCenterWy = ncy;
-        }
-    }
-
-    private static double[] dotArithmeticMeanWorldXY(List<BodyDot> dots) {
-        double sx = 0.0;
-        double sy = 0.0;
-        int n = 0;
-        if (dots != null) {
-            for (BodyDot d : dots) {
-                if (d == null || !Double.isFinite(d.wx) || !Double.isFinite(d.wy)) {
-                    continue;
-                }
-                sx += d.wx;
-                sy += d.wy;
-                n++;
-            }
-        }
-        if (n <= 0) {
-            return new double[] { Double.NaN, Double.NaN };
-        }
-        return new double[] { sx / n, sy / n };
-    }
-
-    /** Mean projected position of non-star dots only; pairs with non-star-only layout span tightening. */
-    /** After barycentre recenter, mean of A/B star dots — map view should not bias toward the arrival star. */
-    private static double[] wideBinaryStellarCentroidWorldXY(List<BodyDot> dots) {
-        double sx = 0.0;
-        double sy = 0.0;
-        int n = 0;
-        if (dots != null) {
-            for (BodyDot d : dots) {
-                if (d == null || !d.star || !Double.isFinite(d.wx) || !Double.isFinite(d.wy)) {
-                    continue;
-                }
-                sx += d.wx;
-                sy += d.wy;
-                n++;
-            }
-        }
-        if (n <= 0) {
-            return new double[] { Double.NaN, Double.NaN };
-        }
-        return new double[] { sx / n, sy / n };
-    }
-
-    private static double[] dotArithmeticMeanWorldXYNonStars(List<BodyDot> dots) {
-        double sx = 0.0;
-        double sy = 0.0;
-        int n = 0;
-        if (dots != null) {
-            for (BodyDot d : dots) {
-                if (d == null || d.star || !Double.isFinite(d.wx) || !Double.isFinite(d.wy)) {
-                    continue;
-                }
-                sx += d.wx;
-                sy += d.wy;
-                n++;
-            }
-        }
-        if (n <= 0) {
-            return new double[] { Double.NaN, Double.NaN };
-        }
-        return new double[] { sx / n, sy / n };
-    }
-
-    /** True when {@link #blendLayoutSpanForFit} uses the tightened (robust-core) span on this axis. */
-    private static boolean tightLayoutAxis(double fullSpan, double robustRaw) {
-        if (!Double.isFinite(fullSpan) || fullSpan <= 0.0 || !Double.isFinite(robustRaw)) {
-            return false;
-        }
-        if (robustRaw <= 0.0 || robustRaw < fullSpan * 1e-12) {
-            return false;
-        }
-        return robustRaw < fullSpan / 3.0;
-    }
-
-    /**
      * When one outlier stretches the padded bbox, tighten the fit span so the main cluster is visible at min zoom;
      * keeps full bbox for {@link #computeBounds} / recentring. {@code robustRaw} must be the true percentile span (no
      * artificial 1 m floor) so a collapsed band does not look like a tiny cluster beside a huge outlier.
@@ -6932,51 +6656,6 @@ public final class SystemPlanMapPanel extends JPanel {
         }
         double blend = blendLayoutSpanForFit(full, rob);
         return Math.max(1.0, blend * LAYOUT_MIN_OVER_ALL_DOT_HULL);
-    }
-
-    /**
-     * Blend + optional non-star hull tighten, then floor against fit and star hull so binaries stay framed. When the
-     * floor widens the span back toward binary scale, the {@code useNonStarCentroid} flag is false and the cluster/bbox centre
-     * from {@link #applyClusterAwareViewCenter} is correct.
-     */
-    private record MapLayoutSpanPick(double layoutSpanX, double layoutSpanY, boolean useNonStarCentroid, double rnsSpanX,
-            double rnsSpanY) {
-    }
-
-    private static MapLayoutSpanPick pickMapLayoutSpans(List<BodyDot> dots, double fitSpanX, double fitSpanY,
-            double robBlendX, double robBlendY) {
-        double lx = blendLayoutSpanForFit(fitSpanX, robBlendX);
-        double ly = blendLayoutSpanForFit(fitSpanY, robBlendY);
-        double rnsX = rawDotProjectedMinMaxSpanMetres(dots, true, true);
-        double rnsY = rawDotProjectedMinMaxSpanMetres(dots, false, true);
-        final double rnsPad = 1.08;
-        boolean rtx = false;
-        boolean rty = false;
-        if (rnsX > 1.0 && rnsX * rnsPad < lx) {
-            lx = Math.max(1.0, rnsX * rnsPad);
-            rtx = true;
-        }
-        if (rnsY > 1.0 && rnsY * rnsPad < ly) {
-            ly = Math.max(1.0, rnsY * rnsPad);
-            rty = true;
-        }
-        double larX = lx;
-        double larY = ly;
-        double starX = rawDotProjectedMinMaxSpanMetresStarsOnly(dots, true);
-        double starY = rawDotProjectedMinMaxSpanMetresStarsOnly(dots, false);
-        double clHullX = layoutHullSpanMetresPreferCluster(dots, true);
-        double clHullY = layoutHullSpanMetresPreferCluster(dots, false);
-        double floorX = Math.max(fitSpanX * RNS_TIGHTEN_MIN_FRAC_OF_FIT, Math.max(
-                starX > 1.0 ? starX * RNS_TIGHTEN_MIN_FRAC_OF_STAR_HULL : 0.0,
-                clHullX > 1.0 ? clHullX * RNS_TIGHTEN_MIN_FRAC_OF_ALL_BODY_HULL : 0.0));
-        double floorY = Math.max(fitSpanY * RNS_TIGHTEN_MIN_FRAC_OF_FIT, Math.max(
-                starY > 1.0 ? starY * RNS_TIGHTEN_MIN_FRAC_OF_STAR_HULL : 0.0,
-                clHullY > 1.0 ? clHullY * RNS_TIGHTEN_MIN_FRAC_OF_ALL_BODY_HULL : 0.0));
-        lx = Math.max(lx, floorX);
-        ly = Math.max(ly, floorY);
-        boolean floored = lx > larX * 1.0001 || ly > larY * 1.0001;
-        boolean useNs = (rtx || rty) && !floored;
-        return new MapLayoutSpanPick(lx, ly, useNs, rnsX, rnsY);
     }
 
     private static final class Bounds {
@@ -7947,6 +7626,18 @@ public final class SystemPlanMapPanel extends JPanel {
     final boolean skipOrbitPolylineForCompanionLumpForTests(OrbitPolylineWorldXY poly,
             CompanionBranchLump lump, boolean detailOrbits) {
         return skipOrbitPolylineForCompanionLump(poly, lump, detailOrbits);
+    }
+
+    final double[] viewForTests() {
+        return new double[] { viewCenterWx, viewCenterWy, computeScalePixelsPerWorldMetre() };
+    }
+
+    final void panForTests(int dxPix, int dyPix) {
+        applyMapPanPixelDelta(dxPix, dyPix);
+    }
+
+    final boolean cameraHopActiveForTests() {
+        return subsystemProximityHopActive;
     }
 
     final void zoomFactorForTests(double zoom) {

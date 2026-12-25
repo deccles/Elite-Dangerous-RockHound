@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -417,6 +418,11 @@ public final class SystemOrbitGeometry {
 
     /** Inner Null (e.g. 3) already aligned inside {@link #alignHierarchicalOuterStellarNullPair}. */
     private static boolean isNestedStellarInnerNullOfOuterPair(int innerNullId, Map<Integer, BodyInfo> bodies) {
+        return remembered(bodies, new Question("isNestedStellarInnerNullOfOuterPair", null, innerNullId),
+                () -> Boolean.valueOf(computeIsNestedStellarInnerNullOfOuterPair(innerNullId, bodies))).booleanValue();
+    }
+
+    private static boolean computeIsNestedStellarInnerNullOfOuterPair(int innerNullId, Map<Integer, BodyInfo> bodies) {
         if (!isHierarchicalWideBinary(bodies) || innerNullId <= 0) {
             return false;
         }
@@ -2084,6 +2090,11 @@ public final class SystemOrbitGeometry {
      * @param mapBodyId key in {@code bodies} for {@code child} (journal id when known)
      */
     public static int resolveOrbitParentBodyId(BodyInfo child, Map<Integer, BodyInfo> bodies, int mapBodyId) {
+        return remembered(bodies, new Question("resolveOrbitParentBodyId", child, mapBodyId),
+                () -> Integer.valueOf(computeResolveOrbitParentBodyId(child, bodies, mapBodyId))).intValue();
+    }
+
+    private static int computeResolveOrbitParentBodyId(BodyInfo child, Map<Integer, BodyInfo> bodies, int mapBodyId) {
         return stabilizePrimaryBranchMajorParent(child, bodies, mapBodyId,
                 resolveOrbitParentBodyIdImpl(child, bodies, mapBodyId));
     }
@@ -3054,6 +3065,11 @@ public final class SystemOrbitGeometry {
      *               ({@code A 3 e} co-orbiting at {@code Null:15} still orbits planet {@code A 3}).
      */
     public static boolean isMoonSatelliteBody(BodyInfo b, Map<Integer, BodyInfo> bodies) {
+        return remembered(bodies, new Question("isMoonSatelliteBody", b, 0),
+                () -> Boolean.valueOf(computeIsMoonSatelliteBody(b, bodies))).booleanValue();
+    }
+
+    private static boolean computeIsMoonSatelliteBody(BodyInfo b, Map<Integer, BodyInfo> bodies) {
         if (b == null || !hasEliteMoonDesignationSuffix(b)) {
             return false;
         }
@@ -3078,6 +3094,11 @@ public final class SystemOrbitGeometry {
      * Map key of the journal {@code Planet:N} host when it matches the moon designation ({@code 7 d} → planet {@code 7}).
      */
     private static int journalPlanetHostMapKey(BodyInfo child, Map<Integer, BodyInfo> bodies) {
+        return remembered(bodies, new Question("journalPlanetHostMapKey", child, 0),
+                () -> Integer.valueOf(computeJournalPlanetHostMapKey(child, bodies))).intValue();
+    }
+
+    private static int computeJournalPlanetHostMapKey(BodyInfo child, Map<Integer, BodyInfo> bodies) {
         if (child == null || bodies == null || child.getJournalParentRefs().isEmpty()) {
             return -1;
         }
@@ -3350,6 +3371,11 @@ public final class SystemOrbitGeometry {
     }
 
     private static int countCoOrbitMajorBodiesAtNull(int journalNullId, Map<Integer, BodyInfo> bodies) {
+        return remembered(bodies, new Question("countCoOrbitMajorBodiesAtNull", null, journalNullId),
+                () -> Integer.valueOf(computeCountCoOrbitMajorBodiesAtNull(journalNullId, bodies))).intValue();
+    }
+
+    private static int computeCountCoOrbitMajorBodiesAtNull(int journalNullId, Map<Integer, BodyInfo> bodies) {
         if (bodies == null || journalNullId <= 0) {
             return 0;
         }
@@ -3391,6 +3417,11 @@ public final class SystemOrbitGeometry {
     }
 
     private static int countSharedNullHubMembers(int journalNullId, Map<Integer, BodyInfo> bodies) {
+        return remembered(bodies, new Question("countSharedNullHubMembers", null, journalNullId),
+                () -> Integer.valueOf(computeCountSharedNullHubMembers(journalNullId, bodies))).intValue();
+    }
+
+    private static int computeCountSharedNullHubMembers(int journalNullId, Map<Integer, BodyInfo> bodies) {
         if (bodies == null || journalNullId <= 0) {
             return 0;
         }
@@ -3405,6 +3436,11 @@ public final class SystemOrbitGeometry {
 
     /** {@code Null:N} hosting two or more co-orbit majors (e.g. planets 5 and 6 at {@code Null:20}). */
     public static boolean isCoOrbitMajorSharedNullHub(int journalNullId, Map<Integer, BodyInfo> bodies) {
+        return remembered(bodies, new Question("isCoOrbitMajorSharedNullHub", null, journalNullId),
+                () -> Boolean.valueOf(computeIsCoOrbitMajorSharedNullHub(journalNullId, bodies))).booleanValue();
+    }
+
+    private static boolean computeIsCoOrbitMajorSharedNullHub(int journalNullId, Map<Integer, BodyInfo> bodies) {
         return countCoOrbitMajorBodiesAtNull(journalNullId, bodies) >= 2;
     }
 
@@ -3794,6 +3830,11 @@ public final class SystemOrbitGeometry {
      * Null:3 or BCD 2+BCD 3 at Null:49.
      */
     public static boolean isSharedNullBarycentreId(int journalNullParentId, Map<Integer, BodyInfo> bodies) {
+        return remembered(bodies, new Question("isSharedNullBarycentreId", null, journalNullParentId),
+                () -> Boolean.valueOf(computeIsSharedNullBarycentreId(journalNullParentId, bodies))).booleanValue();
+    }
+
+    private static boolean computeIsSharedNullBarycentreId(int journalNullParentId, Map<Integer, BodyInfo> bodies) {
         if (journalNullParentId <= 0 || bodies == null || bodies.isEmpty()) {
             return false;
         }
@@ -4442,10 +4483,31 @@ public final class SystemOrbitGeometry {
     private static final ThreadLocal<HashSet<Integer>> HIERARCHICAL_OUTER_NULL_PAIR_VISIT =
             ThreadLocal.withInitial(HashSet::new);
 
+    /** One question about a body map: {@code body} (by identity) and {@code id} are its other arguments. */
+    private record Question(String name, BodyInfo body, int id) {
+    }
+
+    /**
+     * Answers from {@link BodyTopologyMemo} when possible. While {@link #HIERARCHICAL_OUTER_NULL_PAIR_VISIT} is
+     * breaking a cycle, an answer can depend on where the cycle was entered, so those are neither kept nor reused.
+     */
+    private static <T> T remembered(Map<Integer, BodyInfo> bodies, Question question, Supplier<T> compute) {
+        if (bodies == null || !HIERARCHICAL_OUTER_NULL_PAIR_VISIT.get().isEmpty()) {
+            return compute.get();
+        }
+        return BodyTopologyMemo.forBodies(bodies).answer(question, compute);
+    }
+
     private static boolean isHierarchicalOuterStellarNullPair(int outerNullId, Map<Integer, BodyInfo> bodies) {
         if (!isHierarchicalWideBinary(bodies) || outerNullId <= 0) {
             return false;
         }
+        return remembered(bodies, new Question("isHierarchicalOuterStellarNullPair", null, outerNullId),
+                () -> Boolean.valueOf(computeHierarchicalOuterStellarNullPair(outerNullId, bodies)))
+                .booleanValue();
+    }
+
+    private static boolean computeHierarchicalOuterStellarNullPair(int outerNullId, Map<Integer, BodyInfo> bodies) {
         HashSet<Integer> visiting = HIERARCHICAL_OUTER_NULL_PAIR_VISIT.get();
         if (!visiting.add(Integer.valueOf(outerNullId))) {
             return false;
@@ -5154,6 +5216,11 @@ public final class SystemOrbitGeometry {
      * Most common multi-token companion-trunk designation in a hierarchical wide binary ({@code BCD}, {@code ABC}, …).
      */
     public static String hierarchicalCompanionTrunkDesignationPrefix(Map<Integer, BodyInfo> bodies) {
+        return remembered(bodies, new Question("hierarchicalCompanionTrunkDesignationPrefix", null, 0),
+                () -> computeHierarchicalCompanionTrunkDesignationPrefix(bodies));
+    }
+
+    private static String computeHierarchicalCompanionTrunkDesignationPrefix(Map<Integer, BodyInfo> bodies) {
         if (bodies == null || !isHierarchicalWideBinary(bodies)) {
             return null;
         }
@@ -7551,6 +7618,11 @@ public final class SystemOrbitGeometry {
         if (bodies == null) {
             return false;
         }
+        return remembered(bodies, new Question("isHierarchicalWideBinary", null, 0),
+                () -> Boolean.valueOf(computeHierarchicalWideBinary(bodies))).booleanValue();
+    }
+
+    private static boolean computeHierarchicalWideBinary(Map<Integer, BodyInfo> bodies) {
         /*
          * Journal-only: count companion-cluster stars parented to ScanBaryCentre / Null rows (B+C at Null:3, D at
          * Null:2). Must not call {@link #resolveOrbitParentBodyId} — that path consults this method and would recurse.
@@ -10470,6 +10542,11 @@ public final class SystemOrbitGeometry {
      * not the wide-binary companion cluster.
      */
     public static boolean isWideBinaryPrimaryBranchBody(int bodyId, Map<Integer, BodyInfo> bodies) {
+        return remembered(bodies, new Question("isWideBinaryPrimaryBranchBody", null, bodyId),
+                () -> Boolean.valueOf(computeIsWideBinaryPrimaryBranchBody(bodyId, bodies))).booleanValue();
+    }
+
+    private static boolean computeIsWideBinaryPrimaryBranchBody(int bodyId, Map<Integer, BodyInfo> bodies) {
         if (bodies == null || bodyId < 0) {
             return false;
         }

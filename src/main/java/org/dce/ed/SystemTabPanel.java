@@ -2362,11 +2362,9 @@ public class SystemTabPanel extends JPanel {
         }
 
         SwingUtilities.invokeLater(() -> {
-            try {
-                rebuildTable();
-            } finally {
-                rebuildPending.set(false);
-            }
+            /* Before reading any state: a scan that lands while the table is being rebuilt needs another rebuild. */
+            rebuildPending.set(false);
+            rebuildTable();
         });
     }
 
