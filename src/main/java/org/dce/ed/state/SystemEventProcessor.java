@@ -1,10 +1,17 @@
 package org.dce.ed.state;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 
 import org.dce.ed.EliteDangerousOverlay;
+import org.dce.ed.OverlayPreferences;
 import org.dce.ed.cache.CachedSystem;
 import org.dce.ed.cache.SystemCache;
 import org.dce.ed.systemmodel.adapter.JournalEventAdapter;
@@ -37,6 +44,7 @@ import org.dce.ed.logreader.event.ScanEvent;
 import org.dce.ed.logreader.event.ScanOrganicEvent;
 import org.dce.ed.logreader.event.StatusEvent;
 import org.dce.ed.exobiology.BioScannerDrawn;
+import org.dce.ed.exobiology.OrganicDataLedger;
 import org.dce.ed.exobiology.ScanAnimationGuard;
 import org.dce.ed.logreader.event.SupercruiseExitEvent;
 import org.dce.ed.util.EdsmClient;
@@ -65,6 +73,9 @@ public class SystemEventProcessor {
     private String lastBodyName;
     private boolean lastOnFootOrSrv;
     private final ScanAnimationGuard scanAnimationGuard = new ScanAnimationGuard();
+    private final OrganicDataLedger organicLedger = new OrganicDataLedger();
+    /** Unsold samples before a death, from the journals; used until this processor has seen a sale or death. */
+    private Function<Instant, List<OrganicDataLedger.Sample>> heldFromJournals = this::readHeldFromJournals;
     private final FleetCarrierCommanderPresence fleetCarrierPresence = new FleetCarrierCommanderPresence();
 
     public SystemEventProcessor(String clientKey, SystemState state) {
@@ -91,6 +102,10 @@ public class SystemEventProcessor {
 
     private void handleEventLocked(EliteLogEvent event) {
         applyScanAnimationGuard(event);
+        if (event != null && event.getType() == EliteEventType.DIED) {
+            forgetLostOrganicSamples(event);
+        }
+        organicLedger.onEvent(event);
 
         if (event instanceof StatusEvent) {
             handleStatus((StatusEvent) event);
@@ -786,6 +801,48 @@ public class SystemEventProcessor {
                 }
             }
         });
+    }
+
+    /** Death wipes every unsold sample, in this system and any other. */
+    private void forgetLostOrganicSamples(EliteLogEvent died) {
+        Set<OrganicDataLedger.Sample> lost = new LinkedHashSet<>(organicLedger.held());
+        if (!organicLedger.isBoundarySeen()) {
+            lost.addAll(heldFromJournals.apply(died.getTimestamp()));
+        }
+        Set<Long> systems = new LinkedHashSet<>();
+        lost.forEach(s -> systems.add(Long.valueOf(s.systemAddress())));
+        for (Long addr : systems) {
+            boolean current = addr.longValue() != 0L && addr.longValue() == state.getSystemAddress();
+            Map<Integer, List<String>> byBody = OrganicDataLedger.namesByBody(lost, addr.longValue());
+            if (current) {
+                byBody.forEach((bodyId, names) -> {
+                    BodyInfo body = state.getBodies().get(bodyId);
+                    if (body != null) {
+                        names.forEach(body::forgetBioSamples);
+                    }
+                });
+            }
+            // A targeted single-system replay must not write other systems.
+            if (current || !SystemCache.isJournalReplaceSystemWrite()) {
+                SystemCache.getInstance().forgetBioSamples(addr.longValue(), byBody);
+            }
+        }
+    }
+
+    private List<OrganicDataLedger.Sample> readHeldFromJournals(Instant before) {
+        try {
+            Path dir = OverlayPreferences.resolveJournalDirectory(clientKey);
+            if (dir != null && Files.isDirectory(dir)) {
+                return OrganicDataLedger.fromJournals(dir, before).held();
+            }
+        } catch (Exception ex) {
+            System.err.println("[EDO] Could not read unsold exobiology samples: " + ex.getMessage());
+        }
+        return List.of();
+    }
+
+    void setHeldFromJournalsForTests(Function<Instant, List<OrganicDataLedger.Sample>> source) {
+        heldFromJournals = source;
     }
 
     private boolean isCurrentSystem(long systemAddress) {

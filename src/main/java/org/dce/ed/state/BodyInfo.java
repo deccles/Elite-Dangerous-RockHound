@@ -891,6 +891,28 @@ public class BodyInfo {
 	}
 
 	/**
+	 * Un-ticks a species whose samples were lost before they were sold. It stays known on this body, and its
+	 * sample pins are parked so they still show where the colonies are.
+	 */
+	public void forgetBioSamples(String displayName) {
+		String key = canonBioName(displayName);
+		if (key.isEmpty()) {
+			return;
+		}
+		parkAbandonedSpecies(key);
+		bioSampleCountsByDisplayName.remove(key);
+		if (analysedBioDisplayNames != null) {
+			analysedBioDisplayNames.remove(key);
+		}
+		if (unconfirmedBioCompletions != null) {
+			unconfirmedBioCompletions.remove(key);
+		}
+		if (key.equals(activeIncompleteBioKey)) {
+			activeIncompleteBioKey = null;
+		}
+	}
+
+	/**
 	 * After cache load or journal replay without lat/lon, partial counts for non-active species are stale:
 	 * park their pins (purple) and clear counts so the table matches in-game genus switching.
 	 */

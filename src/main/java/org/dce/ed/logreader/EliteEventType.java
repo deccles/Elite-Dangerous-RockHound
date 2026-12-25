@@ -53,6 +53,8 @@ public enum EliteEventType {
     EMBARK("Embark"),
     DISEMBARK("Disembark"),
     SRV_DESTROYED("SRVDestroyed"),
+    /** Commander killed: unsold exobiology samples are lost. */
+    DIED("Died"),
     CARGO("Cargo"),
     LOADOUT("Loadout"),
     MODULE_BUY("ModuleBuy"),
@@ -148,6 +150,7 @@ public enum EliteEventType {
             case CARRIER_STATS -> "Carrier management opened; includes fuel and callsign.";
             case CODEX_ENTRY -> "Codex discovery recorded.";
             case COMMANDER -> "Commander record written at session start.";
+            case DIED -> "Commander died (ship, SRV or on foot); unsold exobiology data is lost.";
             case DOCK_SRV -> "SRV docked back into the mothership.";
             case EMBARK -> "Commander boarded a ship, SRV or taxi.";
             case DISEMBARK -> "Commander got out of a ship, SRV or taxi.";

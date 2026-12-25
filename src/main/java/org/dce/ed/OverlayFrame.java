@@ -1591,6 +1591,10 @@ private static String formatExoCredits(long credits) {
     return "Bio: " + nf.format(credits) + " Cr";
 }
 
+static String exoLostStatusMessage(long credits) {
+    return "Unsold exobiology lost: " + formatExoCredits(credits).replace("Bio: ", "");
+}
+
 private static String formatBountyCredits(long credits) {
     if (credits <= 0) {
         return "";
@@ -1710,6 +1714,17 @@ private void installExoCreditsTracker() {
                 exoCreditsTotal = 0L;
                 persistExoCreditsTotal();
                 updateRightStatusDefault();
+                return;
+            }
+
+            if (event.getType() == EliteEventType.DIED) {
+                long lostCredits = exoCreditsTotal;
+                exoCreditsTotal = 0L;
+                persistExoCreditsTotal();
+                updateRightStatusDefault();
+                if (lostCredits > 0L) {
+                    setTransientOverlayStatus(exoLostStatusMessage(lostCredits), true);
+                }
                 return;
             }
 

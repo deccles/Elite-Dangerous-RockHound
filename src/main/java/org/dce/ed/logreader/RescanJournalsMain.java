@@ -12,6 +12,7 @@ import org.dce.ed.EliteDangerousOverlay;
 import org.dce.ed.cache.CachedSystem;
 import org.dce.ed.cache.SystemCache;
 import org.dce.ed.exobiology.ExobiologyData;
+import org.dce.ed.exobiology.OrganicDataCatchUp;
 import org.dce.ed.logreader.event.BountyEvent;
 import org.dce.ed.logreader.event.CarrierJumpEvent;
 import org.dce.ed.logreader.event.CarrierJumpRequestEvent;
@@ -79,6 +80,7 @@ public class RescanJournalsMain {
 			"FSSAllBodiesFound",
 			"ScanOrganic",
 			"SellOrganicData",
+			"Died",
 			"MissionAccepted",
 			"MissionCompleted",
 			"MissionFailed",
@@ -229,6 +231,8 @@ public class RescanJournalsMain {
 			// We intentionally do NOT stage/copy anything into the live journal directory
 			// (EDMC watches that directory and will ingest anything we drop there).
 			events = reader.readEventsFromJournalFile(forcedJournalFile, RESCAN_INCLUDE_EVENT_NAMES);
+			// An old file's death must not un-tick species scanned again in later files.
+			events.removeIf(e -> e.getType() == EliteEventType.DIED);
 		} else if (lastImport == null) {
 			events = reader.readEventsFromLastNJournalFiles(Integer.MAX_VALUE, RESCAN_INCLUDE_EVENT_NAMES);
 		} else {
@@ -543,6 +547,9 @@ public class RescanJournalsMain {
 			}
 		}
 		EdoSessionPersistence.save(sessionState);
+		if (forcedJournalFile == null && lastImport != null) {
+			OrganicDataCatchUp.run(journalDirectory, lastImport);
+		}
 		logMassacreRebuildSummary(missionReplayTracker, rebuildMassacreFromBounties);
 		reportProgress(progress, "Finishing", 100, null);
 

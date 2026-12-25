@@ -495,6 +495,80 @@ public final class SystemCache implements SystemStore {
     }
 
     
+    /**
+     * Un-ticks species whose samples were lost before they were sold. Needed besides
+     * {@link BodyInfo#forgetBioSamples}: {@link #storeSystem} keeps cached progress a live body no longer has.
+     *
+     * @return true when something was still ticked
+     */
+    public synchronized boolean forgetBioSamples(long systemAddress, Map<Integer, List<String>> namesByBody) {
+        CachedSystem cs = systemAddress == 0L ? null : get(systemAddress, null);
+        if (cs == null || cs.bodies == null) {
+            return false;
+        }
+        boolean changed = false;
+        for (CachedBody b : cs.bodies) {
+            List<String> names = b == null ? null : namesByBody.get(Integer.valueOf(b.bodyId));
+            if (names == null) {
+                continue;
+            }
+            for (String name : names) {
+                if (b.bioSampleCountsByDisplayName != null) {
+                    changed |= b.bioSampleCountsByDisplayName.remove(name) != null;
+                }
+                if (b.analysedBioDisplayNames != null) {
+                    changed |= b.analysedBioDisplayNames.remove(name);
+                }
+                if (b.unconfirmedBioCompletions != null) {
+                    changed |= b.unconfirmedBioCompletions.remove(name) != null;
+                }
+                if (name.equals(b.activeIncompleteBioKey)) {
+                    b.activeIncompleteBioKey = null;
+                    changed = true;
+                }
+                List<CachedBody.BioSamplePoint> pins = b.bioSamplePointsByDisplayName == null
+                        ? null : b.bioSamplePointsByDisplayName.remove(name);
+                if (pins != null && !pins.isEmpty()) {
+                    if (b.abandonedBioSamplePointsByDisplayName == null) {
+                        b.abandonedBioSamplePointsByDisplayName = new HashMap<>();
+                    }
+                    b.abandonedBioSamplePointsByDisplayName.put(name, pins);
+                    changed = true;
+                }
+            }
+        }
+        if (changed) {
+            sqliteUpsert(cs);
+        }
+        return changed;
+    }
+
+    /**
+     * Replaces a completed tick with the samples taken since the completed ones were lost.
+     *
+     * @return true when the species was still ticked as complete
+     */
+    public synchronized boolean restartBioSamples(long systemAddress, int bodyId, String name, int samples) {
+        CachedSystem cs = systemAddress == 0L ? null : get(systemAddress, null);
+        if (cs == null || cs.bodies == null || cs.bodies.stream().noneMatch(b -> b != null && b.bodyId == bodyId
+                && b.analysedBioDisplayNames != null && b.analysedBioDisplayNames.contains(name))) {
+            return false;
+        }
+        forgetBioSamples(systemAddress, Map.of(Integer.valueOf(bodyId), List.of(name)));
+        cs = get(systemAddress, null);
+        for (CachedBody b : cs.bodies) {
+            if (b != null && b.bodyId == bodyId) {
+                if (b.bioSampleCountsByDisplayName == null) {
+                    b.bioSampleCountsByDisplayName = new HashMap<>();
+                }
+                b.bioSampleCountsByDisplayName.put(name, Integer.valueOf(samples));
+                b.activeIncompleteBioKey = name;
+            }
+        }
+        sqliteUpsert(cs);
+        return true;
+    }
+
     @Override
     public void loadInto(SystemState state, CachedSystem cs) {
         if (state == null || cs == null) {

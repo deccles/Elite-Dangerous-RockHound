@@ -32,13 +32,19 @@ public final class JournalSystemRescanFilter {
             return List.of();
         }
         List<EliteLogEvent> out = new ArrayList<>();
+        boolean found = false;
         for (EliteLogEvent event : events) {
             if (event != null && isReplayableSystemEvent(event)
                     && belongsToSystem(event, targetSystemName, targetSystemAddress)) {
                 out.add(event);
+                found = true;
+            } else if (event != null && (event.getType() == EliteEventType.DIED
+                    || event.getType() == EliteEventType.SELL_ORGANIC_DATA)) {
+                // Wherever they happened, these decide whether this system's bio scans were kept.
+                out.add(event);
             }
         }
-        return out;
+        return found ? out : List.of();
     }
 
     /** Body / FSS / exo events for one system, plus transitions that seed {@code StarPos}. */

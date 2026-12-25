@@ -1140,7 +1140,7 @@ private Double lastFootTravelUpDeg;
             Double newLon = e.getLongitude();
             Double newRadius = e.getPlanetRadius();
             String newBodyName = resolveSurfaceBodyName(e);
-            Integer newBodyId = e.getStatusBodyId();
+            Integer newBodyId = resolveSurfaceBodyId(e, newBodyName);
 
             boolean bodyChanged = surfaceBodyChanged(newBodyName, newBodyId);
             boolean bodyNameFirstLock = (currentBodyName == null || currentBodyName.isBlank())
@@ -1298,7 +1298,8 @@ private Double lastFootTravelUpDeg;
         }
 
         if (event instanceof BioScanPredictionEvent || event instanceof ScanOrganicEvent || event instanceof SaasignalsFoundEvent
-                || event.getType() == EliteEventType.EMBARK || event.getType() == EliteEventType.DISEMBARK) {
+                || event.getType() == EliteEventType.EMBARK || event.getType() == EliteEventType.DISEMBARK
+                || event.getType() == EliteEventType.DIED) {
             refreshTableForCurrentBody();
         }
     }
@@ -1723,6 +1724,19 @@ private List<BioRow> buildRows(BodyInfo body) {
             }
         }
         return name;
+    }
+
+    /**
+     * Status.json usually names the body without a {@code BodyID}. Near a surface, look the id up by name: the id of
+     * the last scanned body would otherwise stay and win over the new name, keeping the old planet's rows.
+     */
+    private Integer resolveSurfaceBodyId(StatusEvent e, String bodyName) {
+        if (e.getStatusBodyId() != null || e.getLatitude() == null || systemTab == null) {
+            return e.getStatusBodyId();
+        }
+        SystemState state = systemTab.getState();
+        BodyInfo body = state == null ? null : findBodyByName(state, bodyName);
+        return body == null || body.getBodyId() < 0 ? null : Integer.valueOf(body.getBodyId());
     }
 
     private void syncCurrentBodyFromScanOrganic(ScanOrganicEvent so) {
