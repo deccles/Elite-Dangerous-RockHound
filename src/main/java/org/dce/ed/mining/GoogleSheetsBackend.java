@@ -1251,7 +1251,7 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
 
         for (int i = 1; i < values.size(); i++) {
             List<Object> row = values.get(i);
-            if (row == null || row.isEmpty()) {
+            if (isAllBlankRow(row)) {
                 continue;
             }
             int run = parseInt(row.size() > Col.RUN ? row.get(Col.RUN) : null, 0);
@@ -1318,6 +1318,15 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
         List<List<Object>> updated = new ArrayList<>();
         updated.add(header);
         updated.addAll(newDataRows);
+        // Blank rows were skipped, so pad with empty rows: the update only overwrites the cells it is given, and
+        // without this the last rows of the old layout would be left behind as duplicates at the bottom.
+        while (updated.size() < values.size()) {
+            List<Object> blank = new ArrayList<>();
+            for (int c = 0; c < Col.WIDTH_WITH_COMMENTS; c++) {
+                blank.add("");
+            }
+            updated.add(blank);
+        }
         serialDateCellsToWritableText(updated);
 
         ValueRange body = new ValueRange().setValues(updated);
@@ -1331,6 +1340,19 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
 
     private static String str(Object o) {
         return o != null ? o.toString().trim() : "";
+    }
+
+    /** True for a missing row or one whose cells are all empty (rows are padded to full width on read). */
+    static boolean isAllBlankRow(List<Object> row) {
+        if (row == null) {
+            return true;
+        }
+        for (Object o : row) {
+            if (!str(o).isEmpty()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Blank, whitespace-only, or legacy "-" placeholder from older writes — treat as no location. */
@@ -1584,7 +1606,7 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
     /**
      * Renumber rows in memory (header + data), same rules as {@link #renumberOneSheet}.
      */
-    private List<List<Object>> renumberSheetValuesInMemory(List<List<Object>> values) {
+    List<List<Object>> renumberSheetValuesInMemory(List<List<Object>> values) {
         if (values == null || values.size() <= 1) {
             return values;
         }
@@ -1593,7 +1615,7 @@ public final class GoogleSheetsBackend implements ProspectorLogBackend {
         List<DataRow> dataRows = new ArrayList<>();
         for (int i = 1; i < values.size(); i++) {
             List<Object> row = values.get(i);
-            if (row == null || row.isEmpty()) {
+            if (isAllBlankRow(row)) {
                 continue;
             }
             int run = parseInt(row.size() > Col.RUN ? row.get(Col.RUN) : null, 0);

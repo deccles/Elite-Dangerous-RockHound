@@ -2,7 +2,6 @@ package org.dce.ed.mining;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
@@ -105,7 +104,7 @@ public final class ProspectorMiningLogPolicy {
         if (values == null || values.size() < 2) {
             return -1;
         }
-        String cmdr = commander != null ? commander : "";
+        String cmdr = commander != null ? commander.trim() : "";
         int preferA = findFirstMatching(values, run, cmdr, true);
         if (preferA >= 0) {
             return preferA;
@@ -128,7 +127,7 @@ public final class ProspectorMiningLogPolicy {
             int startCol = row.size() >= MIN_WIDTH_WITH_COMMENTS ? COL_START_NEW_LAYOUT
                     : (row.size() >= MIN_WIDTH_WITH_SHIP ? COL_START_OLD_LAYOUT : 13);
             String rowStart = row.size() > startCol ? str(row.get(startCol)) : "";
-            if (rowRun != run || !Objects.equals(rowCommander, cmdr) || !looksLikeRunStartTimestamp(rowStart)) {
+            if (rowRun != run || !rowCommander.equalsIgnoreCase(cmdr) || !looksLikeRunStartTimestamp(rowStart)) {
                 continue;
             }
             if (requireAsteroidA) {
@@ -151,7 +150,7 @@ public final class ProspectorMiningLogPolicy {
             int rowRun = parseInt(row.get(COL_RUN), 0);
             String rowCommander = str(row.get(COL_COMMANDER));
             String asteroid = str(row.get(COL_ASTEROID));
-            if (rowRun == run && Objects.equals(rowCommander, cmdr) && "A".equalsIgnoreCase(asteroid)) {
+            if (rowRun == run && rowCommander.equalsIgnoreCase(cmdr) && "A".equalsIgnoreCase(asteroid)) {
                 return i;
             }
         }

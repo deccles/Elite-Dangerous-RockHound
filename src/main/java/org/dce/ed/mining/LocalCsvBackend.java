@@ -457,6 +457,8 @@ public final class LocalCsvBackend implements ProspectorLogBackend {
                 lines.set(updateLine, buildCsvLine16(cols));
             }
             if (updateLine < 0) {
+                System.out.println("[EDO][Mining] CSV run end: no row for run " + run + " / commander '" + cmdr
+                        + "' in " + file.getFileName() + "; end time not written.");
                 return ProspectorWriteResult.ok();
             }
             StringBuilder sb = new StringBuilder();
@@ -487,7 +489,7 @@ public final class LocalCsvBackend implements ProspectorLogBackend {
             String asteroid = colAt(cols, Col.ASTEROID, 1).trim();
             int startIdx = legacyAwareStartIndex(cols);
             String rowStart = startIdx >= 0 && cols.size() > startIdx ? cols.get(startIdx).trim() : "";
-            if (rowRun != run || !rowCommander.equals(cmdr)) {
+            if (rowRun != run || !rowCommander.equalsIgnoreCase(cmdr)) {
                 continue;
             }
             if (requireAsteroidA && !"A".equalsIgnoreCase(asteroid)) {

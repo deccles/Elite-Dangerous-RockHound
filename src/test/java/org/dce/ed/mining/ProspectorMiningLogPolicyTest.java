@@ -129,4 +129,12 @@ class ProspectorMiningLogPolicyTest {
         values.add(Arrays.asList(7, "A", "t", "m", 0, 0, 0, 0, "-", 0, "S", "B", "Z", "-", ""));
         assertEquals(1, ProspectorMiningLogPolicy.findDataRowIndexForCanonicalRunEnd(values, 7, "Z"));
     }
+
+    @Test
+    void findCanonicalRunEndRow_commanderMatchIgnoresCaseAndSpaces() {
+        List<List<Object>> values = new ArrayList<>();
+        values.add(Arrays.asList("Run", "Asteroid", "T", "Mat", "P", "Bef", "Af", "Act", "Core", "D", "Sys", "Body", "Cmdr", "Start", "End"));
+        values.add(Arrays.asList(19, "A", "t", "m", 0, 0, 0, 0, "-", 0, "S", "B", "Villunus", "4/2/2026 15:19:04", ""));
+        assertEquals(1, ProspectorMiningLogPolicy.findDataRowIndexForCanonicalRunEnd(values, 19, " villunus "));
+    }
 }

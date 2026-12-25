@@ -167,4 +167,24 @@ class GoogleSheetsBackendSplitAndTimestampTest {
         assertEquals("", GoogleSheetsBackend.normUpsertIdentityPart("  "));
         assertEquals("a", GoogleSheetsBackend.normUpsertIdentityPart(" A "));
     }
+
+    @Test
+    void renumber_skipsBlankSpacerRows() {
+        List<List<Object>> values = new java.util.ArrayList<>();
+        values.add(new java.util.ArrayList<>(Arrays.asList("Run", "Asteroid", "Timestamp", "Material", "Percent",
+                "Before", "After", "Actual", "Core", "Duds", "System", "Body", "Commander", "Ship", "Comments",
+                "Start time", "End time")));
+        values.add(new java.util.ArrayList<>(Arrays.asList(5, "A", "2026-03-01 10:00:00", "Platinum", 10, 0, 1, 1,
+                "-", 0, "Sol", "1", "Cmdr", "-", "", "", "")));
+        values.add(new java.util.ArrayList<>(Arrays.asList("", "", "")));   // spacer row
+        values.add(new java.util.ArrayList<>(Arrays.asList(9, "A", "2026-03-02 10:00:00", "Painite", 10, 0, 1, 1,
+                "-", 0, "Sol", "1", "Cmdr", "-", "", "", "")));
+
+        List<List<Object>> out = new GoogleSheetsBackend("").renumberSheetValuesInMemory(values);
+
+        assertEquals(3, out.size(), "header + two data rows; the spacer gets no run number");
+        assertEquals(1, out.get(1).get(0));
+        assertEquals(2, out.get(2).get(0));
+        assertTrue(GoogleSheetsBackend.isAllBlankRow(Arrays.asList("", " ", null)));
+    }
 }

@@ -252,4 +252,16 @@ class LocalCsvBackendTest {
         assertEquals(1, rows.size(), "blank and '-' asteroid must be the same upsert key");
         assertEquals(3.0, rows.get(0).getAfterAmount(), 1e-9);
     }
+
+    @Test
+    void updateRunEndTimeResult_commanderCaseDiffers_stillWritesEnd(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("CMDR Villunus.csv");
+        String rA = "19,A,4/2/2026 15:19:04,Bromellite,10.00,0.00,1.00,1.00,-,Ring,0,Villunus,-,,4/2/2026 15:19:04,\n";
+        Files.writeString(file, HEADER16 + rA, StandardCharsets.UTF_8);
+
+        LocalCsvBackend backend = new LocalCsvBackend(dir);
+        Instant end = Instant.parse("2026-04-02T20:40:27Z");
+        assertTrue(backend.updateRunEndTimeResult("villunus", 19, end).isOk());
+        assertEquals(end, backend.loadRows().get(0).getRunEndTime());
+    }
 }
