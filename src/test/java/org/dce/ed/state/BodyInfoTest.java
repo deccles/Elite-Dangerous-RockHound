@@ -129,6 +129,37 @@ class BodyInfoTest {
         body.recordBioSamplePoint("Tussock Catena", "Sample", 10.0, 20.0);
 
         assertEquals(2, body.getBioSampleCount("Tussock Catena"));
+        assertEquals(1, body.getBioSamplePointsSnapshot().get("Tussock Catena").size());
+    }
+
+    @Test
+    void acceptedSampleMeasuredJustInsideColonyRangeKeepsItsPosition() {
+        BodyInfo body = new BodyInfo();
+        body.setRadius(Double.valueOf(549_190.375));
+
+        body.recordBioSample("Frutexa Acus", "Log");
+        body.recordBioSamplePoint("Frutexa Acus", "Log", 15.263084, -37.700348);
+        body.recordBioSample("Frutexa Acus", "Sample");
+        // About 148 m away; Frutexa needs 150 m.
+        body.recordBioSamplePoint("Frutexa Acus", "Sample", 15.263275, -37.716360);
+
+        assertEquals(2, body.getBioSampleCount("Frutexa Acus"));
+        assertEquals(2, body.getBioSamplePointsSnapshot().get("Frutexa Acus").size());
+    }
+
+    @Test
+    void samplingAgainAtAParkedPinKeepsTheNewPosition() {
+        BodyInfo body = new BodyInfo();
+        body.setRadius(Double.valueOf(549_190.375));
+
+        body.recordBioSample("Concha Labiata", "Log");
+        body.recordBioSamplePoint("Concha Labiata", "Log", 2.0, 3.0);
+        body.forgetBioSamples("Concha Labiata");
+        body.recordBioSample("Concha Labiata", "Log");
+        body.recordBioSamplePoint("Concha Labiata", "Log", 2.0, 3.0);
+
+        assertEquals(1, body.getBioSampleCount("Concha Labiata"));
+        assertEquals(1, body.getBioSamplePointsSnapshot().get("Concha Labiata").size());
     }
 
     @Test

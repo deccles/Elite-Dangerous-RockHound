@@ -32,6 +32,9 @@ import org.dce.ed.exobiology.ExobiologyData.PlanetType;
  *  - Predicted biological candidates (computed in SystemState)
  */
 public class BodyInfo {
+	/** Two samples this close share one Status.json position; the smallest colony distance is far larger. */
+	private static final double SAME_POSITION_M = 10.0;
+
 
 	/** See {@link #layoutRevision()}. */
 	private static final AtomicLong LAYOUT_REVISION = new AtomicLong();
@@ -1189,12 +1192,9 @@ public class BodyInfo {
 			return;
 		}
 
-		int ccr = BioColonyDistance.metersForBio(key);
-		if (ccr > 0
-				&& isWithinColonyRangeOfAnyRecordedPoint(key, latitude, longitude, pts, ccr)) {
-			// Same colony as an existing or parked pin — skip duplicate map pin only.
-			// Do not undo the journal count: Status.json lat/lon can lag ScanOrganic, which falsely
-			// looked like a duplicate colony and made the ExoBio table stop registering samples.
+		if (isAtRecordedPoint(latitude, longitude, pts)) {
+			// Status.json has not caught up since the previous sample, so this is not where the new one was taken.
+			// Do not undo the journal count: it made the ExoBio table stop registering samples.
 			return;
 		}
 
@@ -1207,43 +1207,18 @@ public class BodyInfo {
 		}
 	}
 
-	private boolean isWithinColonyRangeOfAnyRecordedPoint(
-			String key,
-			double lat,
-			double lon,
-			List<BioSamplePoint> activePts,
-			int ccrMeters) {
-		Double radObj = radius;
-		if (radObj == null || ccrMeters <= 0) {
+	/**
+	 * Whether this is practically the position of a sample already taken. Elite only reports a sample it accepted as
+	 * far enough from the others, so a position merely measured as too close is still kept.
+	 */
+	private boolean isAtRecordedPoint(double lat, double lon, List<BioSamplePoint> pts) {
+		if (radius == null || !(radius.doubleValue() > 0.0) || radius.isInfinite()) {
 			return false;
 		}
-		double rad = radObj.doubleValue();
-		if (!(rad > 0.0) || Double.isNaN(rad) || Double.isInfinite(rad)) {
-			return false;
-		}
-		if (activePts != null) {
-			for (BioSamplePoint p : activePts) {
-				if (p == null) {
-					continue;
-				}
-				double d = BioColonyDistance.greatCircleMeters(
-						lat, lon, p.getLatitude(), p.getLongitude(), rad);
-				if (d < ccrMeters) {
-					return true;
-				}
-			}
-		}
-		List<BioSamplePoint> ab = abandonedBioSamplePointsByDisplayName.get(key);
-		if (ab != null) {
-			for (BioSamplePoint p : ab) {
-				if (p == null) {
-					continue;
-				}
-				double d = BioColonyDistance.greatCircleMeters(
-						lat, lon, p.getLatitude(), p.getLongitude(), rad);
-				if (d < ccrMeters) {
-					return true;
-				}
+		for (BioSamplePoint p : pts) {
+			if (p != null && BioColonyDistance.greatCircleMeters(
+					lat, lon, p.getLatitude(), p.getLongitude(), radius.doubleValue()) < SAME_POSITION_M) {
+				return true;
 			}
 		}
 		return false;
