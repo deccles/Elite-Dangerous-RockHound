@@ -4,9 +4,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 import org.dce.ed.EdoTestFlags;
@@ -23,14 +25,29 @@ public final class GenusPatchStore {
 
     private static final Pattern UNSAFE = Pattern.compile("[^\\w .+-]", Pattern.UNICODE_CHARACTER_CLASS);
 
-    /** The maps of one planet: genus name to picture file. {@code stamp} changes when they are written again. */
-    public record Entry(String body, double radiusM, long stamp, Map<String, Path> files) {
+    private static final String SCANNER_FILE = "scanner.json";
+
+    /**
+     * The maps of one planet: genus name to picture file. {@code stamp} changes when they are written again.
+     * {@code scanner} is the genus last selected in the surface scanner, or null.
+     */
+    public record Entry(String body, double radiusM, long stamp, Map<String, Path> files, ScannerGenus scanner) {
+    }
+
+    /** {@code chosen}: by the commander, rather than left there by the automatic scan. */
+    public record ScannerGenus(String genus, boolean chosen, long stamp) {
     }
 
     private GenusPatchStore() {
     }
 
-    static Path directory() {
+    /** A planet or genus name as it is used in file names. */
+    public static String fileName(String name) {
+        return UNSAFE.matcher(name).replaceAll("_");
+    }
+
+    /** Where the maps are, or null in tests that did not set a folder. */
+    public static Path directory() {
         String dir = System.getProperty(DIR_PROPERTY);
         if (dir != null && !dir.isBlank()) {
             return Path.of(dir);
@@ -44,15 +61,17 @@ public final class GenusPatchStore {
         if (dir == null || body == null || body.isBlank()) {
             return null;
         }
-        Path folder = dir.resolve(UNSAFE.matcher(body).replaceAll("_"));
+        Path folder = dir.resolve(fileName(body));
         Path index = folder.resolve("map.json");
         try {
             if (!Files.isRegularFile(index)) {
                 return null;
             }
             long stamp = Files.getLastModifiedTime(index).toMillis();
+            ScannerGenus scanner = scannerGenus(folder.resolve(SCANNER_FILE));
             if (known != null && known.stamp() == stamp && body.equals(known.body())) {
-                return known;
+                return Objects.equals(scanner, known.scanner()) ? known
+                        : new Entry(body, known.radiusM(), stamp, known.files(), scanner);
             }
             JsonObject o = JsonParser.parseString(Files.readString(index, StandardCharsets.UTF_8)).getAsJsonObject();
             Map<String, Path> files = new LinkedHashMap<>();
@@ -63,10 +82,43 @@ public final class GenusPatchStore {
                 }
             }
             return files.isEmpty() ? null
-                    : new Entry(body, o.get("radius").getAsDouble(), stamp, Collections.unmodifiableMap(files));
+                    : new Entry(body, o.get("radius").getAsDouble(), stamp, Collections.unmodifiableMap(files), scanner);
         } catch (IOException | RuntimeException ex) {
             System.err.println("GenusPatchStore: could not read " + index + ": " + ex);
             return known;
+        }
+    }
+
+    /** Remembers the genus selected in the surface scanner, for the map to open on. */
+    public static void rememberScannerGenus(String body, String genus, boolean chosen) {
+        Path dir = directory();
+        if (dir == null) {
+            return;
+        }
+        Path folder = dir.resolve(fileName(body));
+        JsonObject o = new JsonObject();
+        o.addProperty("genus", genus);
+        o.addProperty("chosen", chosen);
+        try {
+            Files.createDirectories(folder);
+            Path part = folder.resolve(SCANNER_FILE + ".tmp");
+            Files.writeString(part, o.toString(), StandardCharsets.UTF_8);
+            Files.move(part, folder.resolve(SCANNER_FILE), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException ex) {
+            System.err.println("GenusPatchStore: could not save the scanner's genus: " + ex);
+        }
+    }
+
+    private static ScannerGenus scannerGenus(Path file) {
+        try {
+            if (!Files.isRegularFile(file)) {
+                return null;
+            }
+            JsonObject o = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+            return new ScannerGenus(o.get("genus").getAsString(), o.get("chosen").getAsBoolean(),
+                    Files.getLastModifiedTime(file).toMillis());
+        } catch (IOException | RuntimeException ex) {
+            return null;
         }
     }
 }

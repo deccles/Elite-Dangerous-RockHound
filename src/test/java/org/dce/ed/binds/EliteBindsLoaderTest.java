@@ -1,11 +1,10 @@
 package org.dce.ed.binds;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.event.KeyEvent;
+import java.util.List;
 import java.util.Map;
 
 import org.dce.ed.CombatTabCommands;
@@ -46,23 +45,16 @@ class EliteBindsLoaderTest {
                   </OpenOrders>
                 </Root>
                 """;
-        Map<String, EliteKeyBinding> map = EliteBindsLoader.parseKeyboardBindings(xml);
-        assertEquals(KeyEvent.VK_NUMPAD1, map.get("OrderDefensiveBehaviour").getVirtualKey());
-        assertEquals("Num1", map.get("OrderDefensiveBehaviour").getDisplayLabel());
-        assertEquals(KeyEvent.VK_NUMPAD2, map.get("OrderAggressiveBehaviour").getVirtualKey());
-        // Primary joystick → fall back to Secondary keyboard
-        assertEquals(KeyEvent.VK_NUMPAD3, map.get("OrderFocusTarget").getVirtualKey());
+        Map<String, EliteControls.Control> map = EliteControls.parse(xml, List.of(CombatTabCommands.fighterBindNames()), ch -> 0);
+        assertEquals("Num1", map.get("OrderDefensiveBehaviour").label());
+        assertEquals("Num2", map.get("OrderAggressiveBehaviour").label());
+        // Primary joystick, so the Secondary keyboard key
+        assertEquals("Num3", map.get("OrderFocusTarget").label());
         assertNull(map.get("OrderHoldFire"));
-        EliteKeyBinding follow = map.get("OrderFollow");
-        assertNotNull(follow);
-        assertEquals(KeyEvent.VK_F, follow.getVirtualKey());
-        assertEquals(1, follow.getModifierVirtualKeys().size());
-        assertEquals(KeyEvent.VK_CONTROL, follow.getModifierVirtualKeys().get(0).intValue());
-        assertTrue(follow.getDisplayLabel().contains("Ctrl"));
-        assertTrue(follow.getDisplayLabel().contains("F"));
-        assertEquals(KeyEvent.VK_NUMPAD7, map.get("OpenOrders").getVirtualKey());
-        assertEquals(CombatTabCommands.FIGHTER.size(), EliteBindsLoader.FIGHTER_ORDER_BINDINGS.length);
-        assertEquals(CombatTabCommands.TARGETING.size(), EliteBindsLoader.TARGETING_BINDINGS.length);
+        assertEquals("Ctrl+F", map.get("OrderFollow").label());
+        assertEquals(List.of(new EliteControls.Input(0x1D, false, 0), new EliteControls.Input(0x21, false, 0)),
+                map.get("OrderFollow").inputs());
+        assertEquals("Num7", map.get("OpenOrders").label());
     }
 
     @Test

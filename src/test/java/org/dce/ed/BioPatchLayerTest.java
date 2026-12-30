@@ -80,6 +80,22 @@ class BioPatchLayerTest {
     }
 
     @Test
+    void opensOnTheGenusLastSelectedInTheScanner() throws Exception {
+        GenusPatchStore.rememberScannerGenus(BODY, "Tussock", false);
+        paint(BODY, Map.of("Frutexa Acus", Progress.STARTED), true);
+        assertEquals("Tussock", layer.selected());
+        paint(BODY, Map.of("Frutexa Acus", Progress.STARTED, "Tussock Ignis", Progress.DONE), true);
+        assertEquals("Frutexa", layer.selected());
+    }
+
+    @Test
+    void aFinishedGenusLeftInTheScannerIsNotOpened() throws Exception {
+        GenusPatchStore.rememberScannerGenus(BODY, "Tussock", true);
+        paint(BODY, Map.of("Tussock Ignis", Progress.DONE), true);
+        assertEquals("Frutexa", layer.selected());
+    }
+
+    @Test
     void choosingTheShownGenusKeepsItShown() throws Exception {
         paint(BODY, Map.of(), true);
         for (int i = 0; i < 3; i++) {

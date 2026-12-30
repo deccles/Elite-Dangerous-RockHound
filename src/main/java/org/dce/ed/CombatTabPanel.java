@@ -39,8 +39,7 @@ import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
 
-import org.dce.ed.binds.EliteBindsLoader;
-import org.dce.ed.binds.EliteKeyBinding;
+import org.dce.ed.binds.EliteControls;
 import org.dce.ed.mission.MissionCategory;
 import org.dce.ed.mission.MissionRecord;
 import org.dce.ed.mission.MissionTracker;
@@ -54,7 +53,7 @@ import org.dce.ed.ui.OverlayScrollPaneSupport;
 import org.dce.ed.ui.OverlayTransparentChrome;
 import org.dce.ed.ui.TransparentTableHeader;
 import org.dce.ed.ui.TransparentTableHeaderUI;
-import org.dce.ed.util.EliteKeySender;
+import org.dce.ed.util.EliteControlSender;
 
 /**
  * Combat overlay tab — summary chips, shared bounty tables, kills/missions, fighter orders.
@@ -70,7 +69,7 @@ public final class CombatTabPanel extends JPanel {
     private static final int COMMAND_GRID_MAX_COLS = 4;
     private static final int COMMAND_GRID_HGAP = 4;
     private static final int COMMAND_GRID_VGAP = 4;
-    private static final String TOOLTIP_UNBOUND_COMMAND = "Add a key binding to enable this command";
+    private static final String TOOLTIP_UNBOUND_COMMAND = "Give this command a keyboard key or mouse button in Elite to enable it";
 
     private final BooleanSupplier passThroughEnabledSupplier;
     private ExecTabButtonStrip execButtonStrip;
@@ -119,9 +118,8 @@ public final class CombatTabPanel extends JPanel {
 
     private MissionTracker missionTracker;
     private LongSupplier unclaimedBountyCreditsSupplier = () -> 0L;
-    private Map<String, EliteKeyBinding> fighterBindings = Map.of();
-    private Map<String, EliteKeyBinding> targetingBindings = Map.of();
-    private final EliteKeySender keySender = new EliteKeySender(40, true);
+    private Map<String, EliteControls.Control> fighterBindings = Map.of();
+    private Map<String, EliteControls.Control> targetingBindings = Map.of();
 
     public CombatTabPanel(BooleanSupplier passThroughEnabledSupplier) {
         super(new BorderLayout(0, 0));
@@ -277,8 +275,8 @@ public final class CombatTabPanel extends JPanel {
 
     /** Reloads Elite binds and rebuilds fighter/targeting buttons from Combat-tab visibility prefs. */
     public void reloadCombatCommandBindings() {
-        fighterBindings = EliteBindsLoader.loadFighterOrderBindings();
-        targetingBindings = EliteBindsLoader.loadTargetingBindings();
+        fighterBindings = EliteControls.findAll(List.of(CombatTabCommands.fighterBindNames()));
+        targetingBindings = EliteControls.findAll(List.of(CombatTabCommands.targetingBindNames()));
         rebuildFighterButtons();
         rebuildTargetingButtons();
         requestRefresh();
@@ -286,6 +284,10 @@ public final class CombatTabPanel extends JPanel {
 
     public void handleLogEvent(org.dce.ed.logreader.EliteLogEvent event) {
         if (event != null) {
+            if (event.getType() == org.dce.ed.logreader.EliteEventType.LOAD_GAME) {
+                // The controls may have been changed, and Elite's built-in presets are only found while it runs.
+                SwingUtilities.invokeLater(this::reloadCombatCommandBindings);
+            }
             requestRefresh();
         }
     }
@@ -564,7 +566,7 @@ public final class CombatTabPanel extends JPanel {
         fighterPilotLabel.setForeground(pilot != null ? EdoUi.User.MAIN_TEXT : EdoUi.Internal.MAIN_TEXT_ALPHA_140);
         boolean hasPilot = crew.hasActiveNpcCrew();
         for (JButton button : fighterButtons) {
-            EliteKeyBinding binding = (EliteKeyBinding) button.getClientProperty("edo.fighterBinding");
+            EliteControls.Control binding = (EliteControls.Control) button.getClientProperty("edo.fighterBinding");
             String bindName = (String) button.getClientProperty("edo.combatBindName");
             // Unbound keys stay visible but disabled; bound keys need an Active pilot.
             boolean enabled = binding != null && hasPilot;
@@ -572,7 +574,7 @@ public final class CombatTabPanel extends JPanel {
             button.setToolTipText(tooltipForCommandButton(binding, bindName, true, enabled));
         }
         for (JButton button : targetingButtons) {
-            EliteKeyBinding binding = (EliteKeyBinding) button.getClientProperty("edo.combatBinding");
+            EliteControls.Control binding = (EliteControls.Control) button.getClientProperty("edo.combatBinding");
             String bindName = (String) button.getClientProperty("edo.combatBindName");
             boolean enabled = binding != null;
             button.setEnabled(enabled);
@@ -581,7 +583,7 @@ public final class CombatTabPanel extends JPanel {
     }
 
     private static String tooltipForCommandButton(
-            EliteKeyBinding binding, String bindName, boolean requirePilot, boolean enabled) {
+            EliteControls.Control binding, String bindName, boolean requirePilot, boolean enabled) {
         if (binding == null) {
             return TOOLTIP_UNBOUND_COMMAND;
         }
@@ -589,12 +591,12 @@ public final class CombatTabPanel extends JPanel {
             return "Assign an active fighter pilot to enable this command";
         }
         String name = bindName != null && !bindName.isBlank() ? bindName : "command";
-        return "Send " + name + " (" + binding.getDisplayLabel() + ")";
+        return "Send " + name + " (" + binding.label() + ")";
     }
 
     private void rebuildFighterButtons() {
         if (fighterBindings == null || fighterBindings.isEmpty()) {
-            fighterBindings = EliteBindsLoader.loadFighterOrderBindings();
+            fighterBindings = EliteControls.findAll(List.of(CombatTabCommands.fighterBindNames()));
         }
         rebuildCommandButtons(
                 fighterButtonsRow,
@@ -611,7 +613,7 @@ public final class CombatTabPanel extends JPanel {
 
     private void rebuildTargetingButtons() {
         if (targetingBindings == null || targetingBindings.isEmpty()) {
-            targetingBindings = EliteBindsLoader.loadTargetingBindings();
+            targetingBindings = EliteControls.findAll(List.of(CombatTabCommands.targetingBindNames()));
         }
         rebuildCommandButtons(
                 targetingButtonsRow,
@@ -630,7 +632,7 @@ public final class CombatTabPanel extends JPanel {
             JPanel row,
             List<JButton> buttons,
             List<CombatTabCommands.Command> catalog,
-            Map<String, EliteKeyBinding> bindings,
+            Map<String, EliteControls.Control> bindings,
             String bindingProperty,
             boolean requirePilot) {
         row.removeAll();
@@ -641,9 +643,9 @@ public final class CombatTabPanel extends JPanel {
             if (!OverlayPreferences.isCombatTabCommandVisible(command.bindName())) {
                 continue;
             }
-            EliteKeyBinding binding = bindings.get(command.bindName());
+            EliteControls.Control binding = bindings.get(command.bindName());
             String text = binding != null
-                    ? command.label() + " (" + binding.getDisplayLabel() + ")"
+                    ? command.label() + " (" + binding.label() + ")"
                     : command.label();
             JButton button = new JButton(text);
             button.putClientProperty(bindingProperty, binding);
@@ -753,16 +755,17 @@ public final class CombatTabPanel extends JPanel {
         return 1;
     }
 
-    private void sendCombatBinding(EliteKeyBinding binding) {
+    private void sendCombatBinding(EliteControls.Control binding) {
         if (binding == null) {
             return;
         }
         Thread t = new Thread(() -> {
             try {
-                keySender.tapBinding(binding);
+                EliteControlSender.tapFromOverlay(binding);
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException e) {
+                System.err.println("Combat command not sent: " + e.getMessage());
             }
         }, "edo-combat-command");
         t.setDaemon(true);

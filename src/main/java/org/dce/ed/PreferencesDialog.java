@@ -55,6 +55,7 @@ import javax.swing.event.ChangeListener;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
+import org.dce.ed.exobiology.scan.GenusScanService;
 import org.dce.ed.exec.ExecShortcutKeys;
 import org.dce.ed.exec.ExecTriggerService;
 import org.dce.ed.mining.GoogleSheetsAuth;
@@ -281,6 +282,10 @@ public class PreferencesDialog extends JDialog {
 	private JSpinner bioValuableThresholdMillionSpinner;
 	private JComboBox<OverlayPreferences.BiologyMapDisplayMode> biologyMapDisplayModeComboBox;
 	private JCheckBox autoExpandBioOnTargetedBodyCheckBox;
+	private JCheckBox genusScanCheckBox;
+	private JComboBox<Character> genusScanFireGroupComboBox;
+	private JComboBox<String> genusScanFireButtonComboBox;
+	private JComboBox<String> genusScanKeyComboBox;
 
 	/** Root tabbed pane (Colors, Exobiology, …); used to jump to a specific tab from helpers. */
 	private JTabbedPane preferenceTabs;
@@ -575,6 +580,12 @@ public class PreferencesDialog extends JDialog {
 		nonOverlayAlwaysOnTopCheckBox.setOpaque(false);
 		nonOverlayAlwaysOnTopCheckBox.setSelected(OverlayPreferences.isNonOverlayAlwaysOnTop());
 		hotkeyPanel.add(nonOverlayAlwaysOnTopCheckBox, gbc);
+
+		gbc.gridy++;
+		JButton setupGuideButton = new JButton("Open setup guide");
+		setupGuideButton.setToolTipText("Checks your keys and settings in Elite, and shows what to change.");
+		setupGuideButton.addActionListener(e -> SetupGuide.open(this));
+		hotkeyPanel.add(setupGuideButton, gbc);
 
 		gbc.gridwidth = 1;
 
@@ -1666,6 +1677,63 @@ public class PreferencesDialog extends JDialog {
 		biologyMapDisplayModeComboBox.setSelectedItem(OverlayPreferences.getBiologyMapDisplayMode());
 		biologyMapDisplayModeComboBox.setToolTipText(biologyMapDisplayLabel.getToolTipText());
 		box.add(biologyMapDisplayModeComboBox, gbc);
+
+		gbc.gridx = 0;
+		gbc.gridy = 3;
+		gbc.gridwidth = 2;
+		genusScanCheckBox = new JCheckBox("Scan genus maps on arrival at a mapped planet",
+				OverlayPreferences.isGenusScanEnabled());
+		genusScanCheckBox.setOpaque(false);
+		genusScanCheckBox.setToolTipText(
+				"<html>Opens the surface scanner, steps through every genus and saves the colours for the ExoBio map.<br>"
+						+ "It presses keys in Elite: a red banner and a spoken warning come first. Closing the scanner stops it.</html>");
+		box.add(genusScanCheckBox, gbc);
+
+		gbc.gridy = 4;
+		gbc.gridwidth = 1;
+		JLabel genusScanFireGroupLabel = new JLabel("Surface scanner's fire group:");
+		genusScanFireGroupLabel.setToolTipText(
+				"The fire group and button the surface scanner is on in your ship. The scan never starts in another group.");
+		box.add(genusScanFireGroupLabel, gbc);
+		gbc.gridx = 1;
+		genusScanFireGroupComboBox = new JComboBox<>(new Character[] { 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H' });
+		genusScanFireGroupComboBox.setSelectedItem(OverlayPreferences.getGenusScanFireGroup());
+		genusScanFireGroupComboBox.setToolTipText(genusScanFireGroupLabel.getToolTipText());
+		genusScanFireButtonComboBox = new JComboBox<>(new String[] { "Primary fire", "Secondary fire" });
+		genusScanFireButtonComboBox.setSelectedIndex(OverlayPreferences.isGenusScanSecondaryFire() ? 1 : 0);
+		genusScanFireButtonComboBox.setToolTipText(genusScanFireGroupLabel.getToolTipText());
+		JPanel genusScanFire = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+		genusScanFire.setOpaque(false);
+		genusScanFire.add(genusScanFireGroupComboBox);
+		genusScanFire.add(Box.createHorizontalStrut(6));
+		genusScanFire.add(genusScanFireButtonComboBox);
+		box.add(genusScanFire, gbc);
+
+		gbc.gridx = 0;
+		gbc.gridy = 5;
+		box.add(new JLabel("Scan now key:"), gbc);
+		gbc.gridx = 1;
+		genusScanKeyComboBox = new JComboBox<>(ExecShortcutKeys.displayChoices());
+		genusScanKeyComboBox.setSelectedItem(ExecShortcutKeys.toDisplayString(OverlayPreferences.getGenusScanKeyCode()));
+		box.add(genusScanKeyComboBox, gbc);
+
+		gbc.gridx = 0;
+		gbc.gridy = 6;
+		gbc.gridwidth = 2;
+		JLabel genusScanControlsLabel = new JLabel(" ");
+		box.add(genusScanControlsLabel, gbc);
+		Runnable describe = () -> {
+			boolean secondary = genusScanFireButtonComboBox.getSelectedIndex() == 1;
+			Thread t = new Thread(() -> {
+				String text = GenusScanService.describeControls(secondary);
+				SwingUtilities.invokeLater(() -> genusScanControlsLabel.setText(
+						"<html>" + text.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br>") + "</html>"));
+			}, "genus-scan-controls");
+			t.setDaemon(true);
+			t.start();
+		};
+		genusScanFireButtonComboBox.addActionListener(e -> describe.run());
+		describe.run();
 
 		addLeftStackedSection(panel, box);
 		finishLeftSectionStack(panel);
@@ -3210,6 +3278,15 @@ public class PreferencesDialog extends JDialog {
         }
         if (autoExpandBioOnTargetedBodyCheckBox != null) {
             OverlayPreferences.setAutoExpandBioOnTargetedBody(autoExpandBioOnTargetedBodyCheckBox.isSelected());
+        }
+        if (genusScanCheckBox != null) {
+            OverlayPreferences.setGenusScanEnabled(genusScanCheckBox.isSelected());
+            if (genusScanFireGroupComboBox.getSelectedItem() instanceof Character group) {
+                OverlayPreferences.setGenusScanFireGroup(group);
+            }
+            OverlayPreferences.setGenusScanSecondaryFire(genusScanFireButtonComboBox.getSelectedIndex() == 1);
+            OverlayPreferences.setGenusScanKeyCode(
+                    ExecShortcutKeys.fromDisplayString(genusScanKeyComboBox.getSelectedItem().toString()));
         }
         if (biologyMapDisplayModeComboBox != null) {
             Object selected = biologyMapDisplayModeComboBox.getSelectedItem();

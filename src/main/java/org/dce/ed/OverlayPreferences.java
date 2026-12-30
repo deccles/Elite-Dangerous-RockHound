@@ -167,6 +167,13 @@ public final class OverlayPreferences {
     private static final String KEY_COMBAT_TAB_SHOW_FIGHTER = "combat.tab.showFighter";
     /** System tab: expand exobiology lines for the targeted body (dashed outline); collapse when untargeted. */
     private static final String KEY_SYSTEM_AUTO_EXPAND_BIO_ON_TARGET = "system.autoExpandBioOnTargetedBody";
+    private static final String KEY_ELITE_CONTROL_SCHEMES_DIR = "elite.controlSchemesDir";
+    private static final String KEY_SETUP_GUIDE_AT_STARTUP = "setupGuide.atStartup";
+    private static final String KEY_SETUP_GUIDE_SEEN = "setupGuide.seen";
+    private static final String KEY_GENUS_SCAN_ENABLED = "exobiology.genusScan.enabled";
+    private static final String KEY_GENUS_SCAN_FIRE_GROUP = "exobiology.genusScan.fireGroup";
+    private static final String KEY_GENUS_SCAN_SECONDARY_FIRE = "exobiology.genusScan.secondaryFire";
+    private static final String KEY_GENUS_SCAN_KEYCODE = "exobiology.genusScan.keyCode";
 
     /** Per-system: last non-star body used for System tab proximity sticky (key suffix = systemAddress). */
     private static final String KEY_SYSTEM_TAB_STICKY_LAST_VISITED_BODY_PREFIX = "system.stickyLastVisitedBody.";
@@ -1020,6 +1027,70 @@ public final class OverlayPreferences {
         PREFS.putBoolean(KEY_SYSTEM_AUTO_EXPAND_BIO_ON_TARGET, enabled);
     }
 
+    /** Whether the setup guide may open by itself when RockHound starts. */
+    public static boolean isSetupGuideAtStartup() {
+        return PREFS.getBoolean(KEY_SETUP_GUIDE_AT_STARTUP, true);
+    }
+
+    public static void setSetupGuideAtStartup(boolean show) {
+        PREFS.putBoolean(KEY_SETUP_GUIDE_AT_STARTUP, show);
+    }
+
+    /** Whether the setup guide has ever been open. */
+    public static boolean isSetupGuideSeen() {
+        return PREFS.getBoolean(KEY_SETUP_GUIDE_SEEN, false);
+    }
+
+    public static void setSetupGuideSeen() {
+        PREFS.putBoolean(KEY_SETUP_GUIDE_SEEN, true);
+    }
+
+    /** The folder of Elite's built-in control presets, as last seen while the game ran; empty when unknown. */
+    public static String getEliteControlSchemesDir() {
+        return PREFS.get(KEY_ELITE_CONTROL_SCHEMES_DIR, "");
+    }
+
+    public static void setEliteControlSchemesDir(String dir) {
+        PREFS.put(KEY_ELITE_CONTROL_SCHEMES_DIR, dir);
+    }
+
+    /** Scan the genus maps by itself on arrival at a mapped planet. Off by default: it presses keys in the game. */
+    public static boolean isGenusScanEnabled() {
+        return PREFS.getBoolean(KEY_GENUS_SCAN_ENABLED, false);
+    }
+
+    public static void setGenusScanEnabled(boolean enabled) {
+        PREFS.putBoolean(KEY_GENUS_SCAN_ENABLED, enabled);
+    }
+
+    /** The scanner is on secondary fire instead of primary. */
+    public static boolean isGenusScanSecondaryFire() {
+        return PREFS.getBoolean(KEY_GENUS_SCAN_SECONDARY_FIRE, false);
+    }
+
+    public static void setGenusScanSecondaryFire(boolean secondary) {
+        PREFS.putBoolean(KEY_GENUS_SCAN_SECONDARY_FIRE, secondary);
+    }
+
+    /** Global hotkey to scan now. Default: F7. */
+    public static int getGenusScanKeyCode() {
+        return PREFS.getInt(KEY_GENUS_SCAN_KEYCODE, NativeKeyEvent.VC_F7);
+    }
+
+    public static void setGenusScanKeyCode(int keyCode) {
+        PREFS.putInt(KEY_GENUS_SCAN_KEYCODE, keyCode);
+    }
+
+    /** The fire group (A to H) that has the surface scanner. */
+    public static char getGenusScanFireGroup() {
+        String s = PREFS.get(KEY_GENUS_SCAN_FIRE_GROUP, "B");
+        return s.matches("[A-H]") ? s.charAt(0) : 'B';
+    }
+
+    public static void setGenusScanFireGroup(char group) {
+        PREFS.put(KEY_GENUS_SCAN_FIRE_GROUP, String.valueOf(group));
+    }
+
     public static SystemTabTableSortMode getSystemTabTableSortMode() {
         String mode = PREFS.get(KEY_SYSTEM_TAB_TABLE_SORT_MODE, "");
         if (!mode.isEmpty()) {
@@ -1274,6 +1345,11 @@ public final class OverlayPreferences {
 
         // Fallback so we don't completely break if the custom dir is bad
         return EliteLogFileLocator.findDefaultJournalDirectory();
+    }
+
+    /** Elite's Status.json next to the journals, or null when it is not there (yet). */
+    public static Path resolveStatusFile(String clientKey) {
+        return EliteLogFileLocator.findStatusFile(resolveJournalDirectory(clientKey));
     }
 
     /**

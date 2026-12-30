@@ -288,6 +288,14 @@ public class OverlayFrame extends JFrame implements OverlayUiPreviewHost {
         setTransientOverlayStatus(ScanAnimationWarner.statusMessage(qb), true);
     }
 
+    /** The surface scan starts, finishes or cannot go on; {@code speech} may be null. */
+    public void announceGenusScan(String speech, String status, boolean error) {
+        if (speech != null) {
+            OPERATIONS_TTS.speakf(speech);
+        }
+        setTransientOverlayStatus(status, error);
+    }
+
     private void setTransientOverlayStatus(String message, boolean error) {
         Runnable apply = () -> {
             if (message == null || message.isBlank()) {

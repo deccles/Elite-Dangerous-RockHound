@@ -29,6 +29,7 @@ import java.time.LocalTime;
 
 import org.dce.ed.exec.ExecShortcutKeyDispatch;
 import org.dce.ed.exec.ExecTriggerService;
+import org.dce.ed.exobiology.scan.GenusScanService;
 import org.dce.ed.logreader.JournalImportVersion;
 import org.dce.ed.logreader.RescanJournalsMain;
 import org.dce.ed.tts.PollyTtsCached;
@@ -375,6 +376,12 @@ public class EliteDangerousOverlay implements NativeKeyListener, NativeMouseWhee
 
         focusAlwaysOnTop = new OverlayFocusAlwaysOnTop(this::syncFocusAlwaysOnTop);
         focusAlwaysOnTop.start();
+
+        if (!EdoTestFlags.isolateUi()) {
+            GenusScanService.start(OverlayPreferences.resolveJournalDirectory(clientKey),
+                    passThroughFrame::announceGenusScan);
+            SetupGuide.showAtStartup(voicePackHost);
+        }
     }
 
     /**
@@ -733,6 +740,11 @@ public class EliteDangerousOverlay implements NativeKeyListener, NativeMouseWhee
                 }
             });
             return;
+        }
+
+        int scanKey = OverlayPreferences.getGenusScanKeyCode();
+        if (scanKey > 0 && e.getKeyCode() == scanKey) {
+            GenusScanService.requestScan();
         }
 
         if (shouldDispatchExecShortcutKeys()) {

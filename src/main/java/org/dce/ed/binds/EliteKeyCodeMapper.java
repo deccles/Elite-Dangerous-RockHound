@@ -1,11 +1,8 @@
 package org.dce.ed.binds;
 
 import java.awt.event.KeyEvent;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -52,23 +49,6 @@ public final class EliteKeyCodeMapper {
             }
         }
         return null;
-    }
-
-    public static boolean isModifierToken(String keyToken) {
-        if (keyToken == null) {
-            return false;
-        }
-        String t = keyToken.trim().toLowerCase(Locale.ROOT);
-        return t.equals("key_leftshift")
-                || t.equals("key_rightshift")
-                || t.equals("key_leftcontrol")
-                || t.equals("key_rightcontrol")
-                || t.equals("key_leftalt")
-                || t.equals("key_rightalt")
-                || t.equals("key_leftcmd")
-                || t.equals("key_rightcmd")
-                || t.equals("key_leftwin")
-                || t.equals("key_rightwin");
     }
 
     private static Map<String, MappedKey> buildMap() {
@@ -137,17 +117,5 @@ public final class EliteKeyCodeMapper {
 
     private static void put(Map<String, MappedKey> m, String token, int vk, String label) {
         m.put(token, new MappedKey(vk, label));
-    }
-
-    /** Builds a chord display like {@code Ctrl+Num1}. */
-    public static String formatChord(List<String> modifierLabels, String keyLabel) {
-        List<String> parts = new ArrayList<>();
-        if (modifierLabels != null) {
-            parts.addAll(modifierLabels);
-        }
-        if (keyLabel != null && !keyLabel.isBlank()) {
-            parts.add(keyLabel);
-        }
-        return String.join("+", parts);
     }
 }

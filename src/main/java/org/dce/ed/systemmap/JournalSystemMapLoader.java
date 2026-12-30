@@ -5,6 +5,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 
+import org.dce.ed.EliteDangerousOverlay;
+import org.dce.ed.OverlayPreferences;
 import org.dce.ed.logreader.EliteJournalReader;
 import org.dce.ed.logreader.EliteLogEvent;
 import org.dce.ed.logreader.event.ScanBaryCentreEvent;
@@ -24,9 +26,14 @@ public final class JournalSystemMapLoader {
     }
 
     /**
-     * Default Elite journal directory ({@code USERPROFILE} on Windows, {@code HOME} elsewhere).
+     * The journal directory from the preferences, else the usual place ({@code USERPROFILE} on Windows, {@code HOME}
+     * elsewhere).
      */
     public static Path defaultJournalDirectory() {
+        Path found = OverlayPreferences.resolveJournalDirectory(EliteDangerousOverlay.clientKey);
+        if (found != null) {
+            return found;
+        }
         String home = System.getenv("USERPROFILE");
         if (home == null || home.isBlank()) {
             home = System.getenv("HOME");

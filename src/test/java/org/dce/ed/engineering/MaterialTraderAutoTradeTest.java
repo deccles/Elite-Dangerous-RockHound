@@ -1,10 +1,15 @@
 package org.dce.ed.engineering;
 
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
+import java.util.Map;
+import java.util.List;
+import java.util.HashMap;
 
+import org.dce.ed.binds.EliteControls;
 import org.junit.jupiter.api.Test;
 
 import org.dce.ed.logreader.event.MaterialTradeEvent;
@@ -121,5 +126,34 @@ class MaterialTraderAutoTradeTest {
         assertEquals(
                 "Elite lost focus before keys were sent (foreground: javaw.exe)",
                 MaterialTradeExecutor.focusLostBeforeKeysMessage("javaw.exe"));
+    }
+
+    @Test
+    void aTradePressesTheMenuKeysInOrder() throws Exception {
+        StringBuilder pressed = new StringBuilder();
+        MaterialTradeExecutor.MenuKeys keys = key -> pressed.append(key.name().charAt(0));
+        var receive = new MaterialTraderScreenLayout.GridPos(2, 3);
+        var give = new MaterialTraderScreenLayout.GridPos(1, 1);
+
+        MaterialTradeExecutor.runKeySequence(keys, null, receive, give, 2);
+        assertEquals("U".repeat(16) + "L".repeat(16) + "DDRRRS" + "ULLS" + "RR" + "US", pressed.toString());
+
+        // The next trade starts where the last one left the highlight.
+        pressed.setLength(0);
+        MaterialTradeExecutor.runKeySequence(keys, give, receive, give, 0);
+        assertEquals("DRRS" + "ULLS" + "US", pressed.toString());
+    }
+
+    @Test
+    void menuControlsWithoutAKeyboardKeyAreNamed() {
+        Map<String, EliteControls.Control> controls = new HashMap<>();
+        for (String name : List.of("UI_Up", "UI_Down", "UI_Left", "UI_Right", "UI_Select")) {
+            controls.put(name, new EliteControls.Control(List.of(new EliteControls.Input(0x11, false, 0)), "W"));
+        }
+        assertNull(MaterialTradeExecutor.missingKeysMessage(controls));
+
+        controls.remove("UI_Left");
+        controls.put("UI_Select", new EliteControls.Control(List.of(new EliteControls.Input(0, false, 1)), "Mouse 1"));
+        assertTrue(MaterialTradeExecutor.missingKeysMessage(controls).contains("for UI Panel Left, UI Panel Select."));
     }
 }

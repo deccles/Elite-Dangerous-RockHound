@@ -436,9 +436,8 @@ public final class MiningDebugHarness {
 
     private static StatusEvent readStatusSnapshotFromDisk() {
         try {
-            String home = System.getProperty("user.home");
-            Path p = Path.of(home, "Saved Games", "Frontier Developments", "Elite Dangerous", "Status.json");
-            if (!Files.exists(p)) {
+            Path p = OverlayPreferences.resolveStatusFile(EliteDangerousOverlay.clientKey);
+            if (p == null) {
                 return null;
             }
             return STATUS_PARSER.parseStatusJsonFile(p);

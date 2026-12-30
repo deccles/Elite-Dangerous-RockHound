@@ -2,18 +2,23 @@ package org.dce.ed.engineering;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import org.dce.ed.logreader.event.MaterialTradeEvent;
-import org.dce.ed.util.EliteKeySender;
+import org.dce.ed.binds.EliteControls;
+import org.dce.ed.binds.EliteControls.Control;
+import org.dce.ed.util.EliteControlSender;
 import org.dce.ed.util.EliteWindowFocus;
+import org.dce.ed.util.WindowsNativeMousePassThrough;
 
 /**
- * Drives a single material-trader exchange via keyboard and verifies the journal {@code MaterialTrade} event.
+ * Drives a single material-trader exchange with the commander's own menu keys and verifies the journal {@code MaterialTrade} event.
  */
 public final class MaterialTradeExecutor {
 
@@ -31,6 +36,29 @@ public final class MaterialTradeExecutor {
     /** Let the trader return to its material grid after the journal confirms a trade. */
     private static final long AFTER_TRADE_MS = 10L;
     private static final long FOCUS_POLL_MS = 150L;
+    private static final int KEY_HOLD_MS = 100;
+
+    /** Elite's menu controls, by the names in its bindings and on its controls page. */
+    enum MenuKey {
+        UP("UI_Up", "UI Panel Up"),
+        DOWN("UI_Down", "UI Panel Down"),
+        LEFT("UI_Left", "UI Panel Left"),
+        RIGHT("UI_Right", "UI Panel Right"),
+        SELECT("UI_Select", "UI Panel Select");
+
+        final String control;
+        final String label;
+
+        MenuKey(String control, String label) {
+            this.control = control;
+            this.label = label;
+        }
+    }
+
+    /** Presses a menu key once. */
+    interface MenuKeys {
+        void press(MenuKey key) throws InterruptedException;
+    }
 
     public enum Outcome {
         SUCCESS,
@@ -53,7 +81,6 @@ public final class MaterialTradeExecutor {
 
     private final EngineeringDatabase database;
     private final MaterialTraderScreenLayout layout;
-    private final EliteKeySender keys;
     private final long tradeTimeoutMs;
     private final long userFocusTimeoutMs;
 
@@ -75,25 +102,22 @@ public final class MaterialTradeExecutor {
     }
 
     public MaterialTradeExecutor(EngineeringDatabase database) {
-        this(database, MaterialTraderScreenLayout.getInstance(), new EliteKeySender(),
+        this(database, MaterialTraderScreenLayout.getInstance(),
                 DEFAULT_TRADE_TIMEOUT_MS, DEFAULT_USER_FOCUS_TIMEOUT_MS);
     }
 
     public MaterialTradeExecutor(EngineeringDatabase database,
                                  MaterialTraderScreenLayout layout,
-                                 EliteKeySender keys,
                                  long tradeTimeoutMs) {
-        this(database, layout, keys, tradeTimeoutMs, DEFAULT_USER_FOCUS_TIMEOUT_MS);
+        this(database, layout, tradeTimeoutMs, DEFAULT_USER_FOCUS_TIMEOUT_MS);
     }
 
     public MaterialTradeExecutor(EngineeringDatabase database,
                                  MaterialTraderScreenLayout layout,
-                                 EliteKeySender keys,
                                  long tradeTimeoutMs,
                                  long userFocusTimeoutMs) {
         this.database = database != null ? database : EngineeringDatabase.getInstance();
         this.layout = layout != null ? layout : MaterialTraderScreenLayout.getInstance();
-        this.keys = keys != null ? keys : new EliteKeySender();
         this.tradeTimeoutMs = Math.max(1_000L, tradeTimeoutMs);
         this.userFocusTimeoutMs = Math.max(5_000L, userFocusTimeoutMs);
     }
@@ -146,7 +170,7 @@ public final class MaterialTradeExecutor {
         if (suggestions == null || suggestions.isEmpty()) {
             return new Result(Outcome.MATERIALS_MISSING, "No trades selected");
         }
-        if (!EliteKeySender.isWindows()) {
+        if (!WindowsNativeMousePassThrough.isWindows()) {
             return new Result(Outcome.NOT_WINDOWS, "Auto-trade requires Windows");
         }
 
@@ -158,6 +182,12 @@ public final class MaterialTradeExecutor {
             }
             plans.add(prepared.plan());
         }
+        Map<String, Control> controls = EliteControls.findAllGeneral(menuControls());
+        String missing = missingKeysMessage(controls);
+        if (missing != null) {
+            return new Result(Outcome.KEY_ERROR, missing);
+        }
+        MenuKeys keys = key -> EliteControlSender.tapFromOverlay(controls.get(key.control), KEY_HOLD_MS);
         activeThread.set(Thread.currentThread());
         try {
             if (!EliteWindowFocus.isEliteForeground()) {
@@ -201,7 +231,7 @@ public final class MaterialTradeExecutor {
 
                 PendingTrade wait = new PendingTrade(plan.suggestion());
                 pending.set(wait);
-                runKeySequence(currentPos, plan.receivePos(), plan.givePos(), plan.rightPresses());
+                runKeySequence(keys, currentPos, plan.receivePos(), plan.givePos(), plan.rightPresses());
 
                 MaterialTradeEvent observed = awaitMatch(wait, tradeTimeoutMs);
                 pending.compareAndSet(wait, null);
@@ -282,59 +312,89 @@ public final class MaterialTradeExecutor {
         return "Elite lost focus before keys were sent (foreground: " + app + ")";
     }
 
-    private void runKeySequence(MaterialTraderScreenLayout.GridPos startPos,
+    /** The menu controls a trade presses, by their names in Elite's bindings. */
+    public static List<String> menuControls() {
+        return Stream.of(MenuKey.values()).map(k -> k.control).toList();
+    }
+
+    /**
+     * The menu controls without a keyboard key, by their names on Elite's controls page. A mouse button does not do:
+     * it would select whatever is under the pointer.
+     */
+    public static List<String> missingMenuKeys(Map<String, Control> controls) {
+        return Stream.of(MenuKey.values())
+                .filter(k -> controls.get(k.control) == null || controls.get(k.control).usesMouse())
+                .map(k -> k.label).toList();
+    }
+
+    /** What to do about menu controls without a keyboard key, or null when all have one. */
+    static String missingKeysMessage(Map<String, Control> controls) {
+        List<String> missing = missingMenuKeys(controls);
+        return missing.isEmpty() ? null : "Trading needs a keyboard key for " + String.join(", ", missing)
+                + ". In Elite, set it under Options > Controls > General controls > Interface mode. "
+                + "Controller buttons can stay in the other slot.";
+    }
+
+    static void runKeySequence(MenuKeys keys,
+                                MaterialTraderScreenLayout.GridPos startPos,
                                 MaterialTraderScreenLayout.GridPos receivePos,
                                 MaterialTraderScreenLayout.GridPos givePos,
                                 int rightPresses) throws InterruptedException {
         MaterialTraderScreenLayout.GridPos navigationStart = startPos;
         if (navigationStart == null) {
             // Reset highlight to upper-left.
-            keys.up(RESET_PRESSES);
-            keys.left(RESET_PRESSES);
+            press(keys, MenuKey.UP, RESET_PRESSES);
+            press(keys, MenuKey.LEFT, RESET_PRESSES);
             navigationStart = ORIGIN;
         }
 
         // Select receive (wanted) material.
-        navigateRelative(navigationStart, receivePos);
+        navigateRelative(keys, navigationStart, receivePos);
         Thread.sleep(PRE_SPACE_MS);
-        keys.space();
+        press(keys, MenuKey.SELECT, 1);
         Thread.sleep(AFTER_SELECT_MS);
 
         // Highlight stays on receive; move to give (paid) material, then Space to open trade.
-        navigateRelative(receivePos, givePos);
+        navigateRelative(keys, receivePos, givePos);
         Thread.sleep(PRE_SPACE_MS);
-        keys.space();
+        press(keys, MenuKey.SELECT, 1);
         Thread.sleep(PRE_QUANTITY_MS);
 
         // Quantity: Cancel is selected; Left/Right adjust the amount, then Up + Space confirms.
         System.out.println("EDO auto-trade: quantity Right presses=" + rightPresses);
         if (rightPresses > 0) {
-            keys.right(rightPresses);
+            press(keys, MenuKey.RIGHT, rightPresses);
             Thread.sleep(PRE_SPACE_MS);
         }
 
         // Leave Cancel, confirm trade.
-        keys.up(1);
+        press(keys, MenuKey.UP, 1);
         Thread.sleep(PRE_SPACE_MS);
-        keys.space();
+        press(keys, MenuKey.SELECT, 1);
     }
 
     private static final MaterialTraderScreenLayout.GridPos ORIGIN =
             new MaterialTraderScreenLayout.GridPos(0, 0);
 
-    private void navigateRelative(MaterialTraderScreenLayout.GridPos from,
+    private static void press(MenuKeys keys, MenuKey key, int times) throws InterruptedException {
+        for (int i = 0; i < times; i++) {
+            keys.press(key);
+        }
+    }
+
+    private static void navigateRelative(MenuKeys keys, MaterialTraderScreenLayout.GridPos from,
                                   MaterialTraderScreenLayout.GridPos to) throws InterruptedException {
         int dRow = to.row() - from.row();
         int dCol = to.col() - from.col();
         if (dRow > 0) {
-            keys.down(dRow);
+            press(keys, MenuKey.DOWN, dRow);
         } else if (dRow < 0) {
-            keys.up(-dRow);
+            press(keys, MenuKey.UP, -dRow);
         }
         if (dCol > 0) {
-            keys.right(dCol);
+            press(keys, MenuKey.RIGHT, dCol);
         } else if (dCol < 0) {
-            keys.left(-dCol);
+            press(keys, MenuKey.LEFT, -dCol);
         }
     }
 

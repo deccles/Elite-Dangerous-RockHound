@@ -1098,9 +1098,8 @@ public class EliteOverlayTabbedPane extends JPanel implements TabDockHost {
 	}
 	private StatusEvent readStatusSnapshotFromDisk() {
 		try {
-			String home = System.getProperty("user.home");
-			Path p = Path.of(home, "Saved Games", "Frontier Developments", "Elite Dangerous", "Status.json");
-			if (!Files.exists(p)) {
+			Path p = OverlayPreferences.resolveStatusFile(EliteDangerousOverlay.clientKey);
+			if (p == null) {
 				return null;
 			}
 			return STATUS_SNAPSHOT_PARSER.parseStatusJsonFile(p);
@@ -1992,7 +1991,11 @@ public class EliteOverlayTabbedPane extends JPanel implements TabDockHost {
 		private static final long POLL_INTERVAL_MS = 200L;
 
 		private final EliteOverlayTabbedPane parent;
-		private final Path statusPath;
+		private static final long FIND_INTERVAL_MS = 10_000L;
+
+		/** Null until found; Elite may not have written it yet. */
+		private Path statusPath;
+		private long nextFindAt;
 		private final Gson gson = new Gson();
 
 		private volatile boolean running = true;
@@ -2000,14 +2003,6 @@ public class EliteOverlayTabbedPane extends JPanel implements TabDockHost {
 
 		GuiFocusWatcher(EliteOverlayTabbedPane parent) {
 			this.parent = parent;
-
-			String home = System.getProperty("user.home");
-			this.statusPath = Path.of(
-					home,
-					"Saved Games",
-					"Frontier Developments",
-					"Elite Dangerous",
-					"Status.json");
 		}
 
 		@Override
@@ -2031,8 +2026,16 @@ public class EliteOverlayTabbedPane extends JPanel implements TabDockHost {
 		}
 
 		private void pollOnce() throws IOException {
-			if (!Files.exists(statusPath)) {
-				return;
+			if (statusPath == null || !Files.exists(statusPath)) {
+				long now = System.currentTimeMillis();
+				if (now < nextFindAt) {
+					return;
+				}
+				nextFindAt = now + FIND_INTERVAL_MS;
+				statusPath = OverlayPreferences.resolveStatusFile(EliteDangerousOverlay.clientKey);
+				if (statusPath == null) {
+					return;
+				}
 			}
 
 			try (Reader reader = Files.newBufferedReader(statusPath, StandardCharsets.UTF_8)) {

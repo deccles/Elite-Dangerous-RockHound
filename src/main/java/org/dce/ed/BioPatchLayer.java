@@ -89,6 +89,8 @@ final class BioPatchLayer {
 
     /** The genus the commander picked; null follows the species table. */
     private String picked;
+    /** The scanner selection that was followed last. */
+    private GenusPatchStore.ScannerGenus scanner;
 
     private String mapGenus;
     private long mapStamp;
@@ -119,6 +121,7 @@ final class BioPatchLayer {
             body = bodyName;
             entry = null;
             picked = null;
+            scanner = null;
             map = null;
             mapGenus = null;
             target = null;
@@ -149,8 +152,22 @@ final class BioPatchLayer {
         if (picked != null && !next.containsKey(picked)) {
             picked = null;
         }
+        followScanner(next);
         progress = next;
         loadMap();
+    }
+
+    /** Opens on the genus last selected in the surface scanner. A finished one only when it was just selected there. */
+    private void followScanner(Map<String, Progress> next) {
+        GenusPatchStore.ScannerGenus now = entry.scanner();
+        if (now == null || now.equals(scanner)) {
+            return;
+        }
+        boolean justSelected = scanner != null && now.chosen();
+        scanner = now;
+        if (next.containsKey(now.genus()) && (justSelected || next.get(now.genus()) != Progress.DONE)) {
+            picked = now.genus();
+        }
     }
 
     private static boolean names(String species, String genus) {
