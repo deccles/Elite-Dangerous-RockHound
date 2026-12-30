@@ -193,7 +193,7 @@ private Double lastFootTravelUpDeg;
     private Double parkedShipLat;
     private Double parkedShipLon;
     private Double parkedShipRadiusM;
-    /** Ship nose heading (degrees, 0=N clockwise) when parked; Status {@code Heading} is radians. */
+    /** Ship nose heading (degrees, 0=N clockwise) when parked; from Status {@code Heading}. */
     private Double parkedShipHeadingDeg;
 
     /** Bodies for which genus-switch parking was replayed from journal this session. */
@@ -217,6 +217,8 @@ private Double lastFootTravelUpDeg;
     private long passThroughZoomInHoverStartMs = -1L;
     private long passThroughZoomOutHoverStartMs = -1L;
     private long passThroughCompassHoverStartMs = -1L;
+    private long passThroughGenusHoverStartMs = -1L;
+    private String passThroughGenusHovered;
     private static final long PASS_THROUGH_MAP_CONTROL_DWELL_MS = 700L;
 
     public BiologyTabPanel() {
@@ -455,6 +457,25 @@ private Double lastFootTravelUpDeg;
             return false;
         }
         long now = System.currentTimeMillis();
+        String genus = mapPanel.patchGenusAtScreen(screenX, screenY);
+        mapPanel.patches.setHovered(genus);
+        if (genus != null) {
+            resetPassThroughBookmarkHoverOnly();
+            passThroughZoomInHoverStartMs = -1L;
+            passThroughZoomOutHoverStartMs = -1L;
+            passThroughCompassHoverStartMs = -1L;
+            mapPanel.setCompassButtonHovered(false);
+            if (!genus.equals(passThroughGenusHovered)) {
+                passThroughGenusHovered = genus;
+                passThroughGenusHoverStartMs = now;
+            } else if (passThroughGenusHoverStartMs >= 0L
+                    && now - passThroughGenusHoverStartMs >= PASS_THROUGH_MAP_CONTROL_DWELL_MS) {
+                mapPanel.patches.choose(genus);
+                passThroughGenusHoverStartMs = -1L;
+            }
+            return true;
+        }
+        passThroughGenusHovered = null;
         if (mapPanel.isCompassAtScreen(screenX, screenY)) {
             resetPassThroughBookmarkHoverOnly();
             passThroughZoomInHoverStartMs = -1L;
@@ -524,6 +545,8 @@ private Double lastFootTravelUpDeg;
         passThroughZoomInHoverStartMs = -1L;
         passThroughZoomOutHoverStartMs = -1L;
         passThroughCompassHoverStartMs = -1L;
+        passThroughGenusHovered = null;
+        mapPanel.patches.setHovered(null);
         mapPanel.setBookmarkButtonHovered(false);
         mapPanel.setCompassButtonHovered(false);
     }
@@ -893,16 +916,14 @@ private Double lastFootTravelUpDeg;
 
 
     /**
-     * Status.json {@code Heading}: usually radians (0=north, clockwise). Values outside
-     * a plausible radian range are treated as degrees already (some builds use degrees on foot).
+     * Status.json {@code Heading} as 0 to 360 (0=north, clockwise). Elite writes whole degrees, 0 to 359 in a
+     * vehicle and -180 to 180 on foot.
      */
-    private static Double statusHeadingToDegrees(Double heading) {
+    static Double statusHeadingToDegrees(Double heading) {
         if (heading == null) {
             return null;
         }
-        double v = heading.doubleValue();
-        double deg = Math.abs(v) <= 2.0 * Math.PI + 0.05 ? Math.toDegrees(v) : v;
-        deg = deg % 360.0;
+        double deg = heading.doubleValue() % 360.0;
         if (deg < 0.0) {
             deg += 360.0;
         }
@@ -1259,6 +1280,13 @@ private Double lastFootTravelUpDeg;
                         commanderInSrv);
             } else {
                 mapPanel.clearCommanderCentered();
+            }
+            if (newLat != null && newLon != null && currentPlanetRadius != null) {
+                mapPanel.followMotion(newLat.doubleValue(), newLon.doubleValue(),
+                        statusHdgDeg != null ? statusHdgDeg.doubleValue() : mapUpDeg, mapUpDeg, !awayFromShip,
+                        currentPlanetRadius.doubleValue());
+            } else {
+                mapPanel.stopMotion();
             }
 
             // Only rebuild rows when the body changes; otherwise just update distances/heading/map.
@@ -2429,6 +2457,16 @@ private final class BioMapPanel extends JPanel {
     private boolean compassButtonHovered;
     private List<BioMapBookmark> mapBookmarks = Collections.emptyList();
 
+    /** Genus patches captured from the surface scanner: selector, tint and the way to the closest one. */
+    private final BioPatchLayer patches = new BioPatchLayer(this::repaint);
+
+    /** Glides the map between Elite's once-a-second position updates. */
+    private final SurfaceMotion motion = new SurfaceMotion();
+    private final javax.swing.Timer motionTimer = new javax.swing.Timer(40, e -> glide());
+    private boolean motionInShip;
+    private SurfaceMotion.Pose motionDrawn;
+    private double lastPxPerM = 1.0;
+
     /** Drag pan offset from commander/ship-centred view (pixels). */
     private int mapPanPxX;
     private int mapPanPxY;
@@ -2445,6 +2483,11 @@ private final class BioMapPanel extends JPanel {
                 // even in Full MPT — handle them. Dwell remains a fallback when the map stays
                 // click-through (see OverlayFrame pass-through hover).
                 Point p = e.getPoint();
+                String genus = patches.chipAt(p);
+                if (genus != null) {
+                    patches.choose(genus);
+                    return;
+                }
                 if (compassHit.contains(p)) {
                     toggleHeadingUpMode();
                     return;
@@ -2537,6 +2580,27 @@ private final class BioMapPanel extends JPanel {
     void toggleHeadingUpMode() {
         headingUpMode = !headingUpMode;
         repaint();
+    }
+
+    /** The genus selector entry under the pointer, or null. */
+    String patchGenusAtScreen(int screenX, int screenY) {
+        if (!isShowing()) {
+            return null;
+        }
+        Point p = new Point(screenX, screenY);
+        SwingUtilities.convertPointFromScreen(p, this);
+        return patches.chipAt(p);
+    }
+
+    private static Map<String, BioPatchLayer.Progress> speciesProgress(List<BioRow> rows) {
+        Map<String, BioPatchLayer.Progress> out = new HashMap<>();
+        for (BioRow row : rows) {
+            if (row != null && row.displayName != null) {
+                out.put(row.displayName, row.analysed ? BioPatchLayer.Progress.DONE
+                        : row.sampleCount > 0 ? BioPatchLayer.Progress.STARTED : BioPatchLayer.Progress.NONE);
+            }
+        }
+        return out;
     }
 
     boolean isCompassAtScreen(int screenX, int screenY) {
@@ -2744,6 +2808,55 @@ private final class BioMapPanel extends JPanel {
         repaint();
     }
 
+    /** A status update: start gliding from it towards where the next one is expected. */
+    private void followMotion(double lat, double lon, double headingDeg, double upDeg, boolean inShip, double radiusM) {
+        motionInShip = inShip;
+        motion.update(System.nanoTime() / 1e9, lat, lon, headingDeg, upDeg, inShip, radiusM);
+        motionDrawn = null;
+        glide();
+        if (!motionTimer.isRunning()) {
+            motionTimer.start();
+        }
+    }
+
+    private void stopMotion() {
+        motion.clear();
+        motionTimer.stop();
+    }
+
+    /** Move the map to where the commander is by now; draws only when that would be visible. */
+    private void glide() {
+        double now = System.nanoTime() / 1e9;
+        if (!motion.active()) {
+            motionTimer.stop();
+            return;
+        }
+        SurfaceMotion.Pose p = motion.at(now);
+        if (motion.settled(now)) {
+            motionTimer.stop(); // the next update starts it again
+        } else if (motionDrawn != null && (!isShowing()
+                || (motion.metresBetween(motionDrawn, p) * lastPxPerM < 0.4
+                && Math.abs(SurfaceMotion.turn(motionDrawn.headingDeg(), p.headingDeg())) < 0.3
+                && Math.abs(SurfaceMotion.turn(motionDrawn.upDeg(), p.upDeg())) < 0.3))) {
+            return;
+        }
+        motionDrawn = p;
+        if (commanderCentered) {
+            commanderLat = p.lat();
+            commanderLon = p.lon();
+        } else if (motionInShip) {
+            shipLat = p.lat();
+            shipLon = p.lon();
+            shipGlyphHeadingDeg = p.headingDeg();
+        }
+        if (commanderInSrv) {
+            srvGlyphHeadingDeg = p.headingDeg();
+        }
+        playerHeadingDeg = p.headingDeg();
+        shipHeadingDeg = p.upDeg();
+        repaint();
+    }
+
     /** Map rotation for projection and glyph alignment (0 when north-up). */
     private double mapProjectionHeadingDeg() {
         return headingUpMode ? shipHeadingDeg : 0.0;
@@ -2920,6 +3033,13 @@ private final class BioMapPanel extends JPanel {
 
             java.awt.Shape oldClip = g2.getClip();
             g2.setClip(x0, y0, plotW, plotH);
+            lastPxPerM = scale;
+            patches.update(currentBodyName, speciesProgress(rows));
+            BioPatchLayer.View patchView = new BioPatchLayer.View(plotW, plotH, viewCx, viewCy, scale,
+                    mapOriginLat(), mapOriginLon(), mapProjectionHeadingDeg(), shipRadiusM);
+            if (shipRadiusM > 1.0) {
+                patches.paintPatches(g2, patchView);
+            }
             drawLatLonGrid(g2, viewCx, viewCy, scale, fitSpanM, x0, y0, plotW, plotH);
             g2.setClip(oldClip);
 
@@ -3054,6 +3174,10 @@ private final class BioMapPanel extends JPanel {
                 if (showParkedSrvMarker() && srvPx != null) {
                     drawSrvLocationMarker(g2, srvPx[0], srvPx[1], srvRot);
                 }
+            }
+
+            if (shipRadiusM > 1.0) {
+                patches.paintControls(g2, patchView);
             }
 
             // Compass (upper right) — click toggles heading-up / north-up
