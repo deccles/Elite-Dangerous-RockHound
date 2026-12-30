@@ -59,5 +59,22 @@ AssertEqual("", routeChord.Handle("Y_DOWN"), "Route chord Y down waits")
 AssertEqual("TARGET_ROUTE", routeChord.Handle("DPAD_DOWN"), "Y plus D-pad down targets the next route system")
 AssertEqual("", routeChord.Handle("Y_UP"), "Route chord suppresses FSD")
 
+strayRelease := FssChordLogic()
+AssertEqual("", strayRelease.Handle("Y_UP"), "Release without a press does not engage FSD")
+AssertEqual("", strayRelease.Handle("Y_DOWN"), "Y down after a stray release waits")
+AssertEqual("FSD", strayRelease.Handle("Y_UP"), "Y tap after a stray release engages FSD")
+
+resetWhileHeld := FssChordLogic()
+resetWhileHeld.Handle("Y_DOWN")
+resetWhileHeld.Reset()
+AssertEqual("", resetWhileHeld.Handle("Y_UP"), "Release after a reset does not engage FSD")
+
+fromScanner := FssChordLogic()
+AssertEqual("", fromScanner.Handle("Y_DOWN_CONSUMED"), "Y held since the scanner")
+AssertEqual("SYSTEM_MAP", fromScanner.Handle("DPAD_RIGHT"), "Y held since the scanner still opens the system map")
+AssertEqual("", fromScanner.Handle("Y_UP"), "Y held since the scanner does not engage FSD")
+fromScanner.Handle("Y_DOWN")
+AssertEqual("FSD", fromScanner.Handle("Y_UP"), "The next Y tap engages FSD")
+
 FileAppend("PASS`n", "*")
 ExitApp(0)

@@ -63,6 +63,10 @@ global bChordState := BChordLogic()
 global bPrev := false
 global xinputButtonsPrev := 0
 global yHotkeyHeld := false
+; Y (J) went down while the scanners block it, and has not been released since.
+global jHeldFromScanner := false
+global lastScannerTick := 0
+global scannerGraceMs := 1000
 global guiDriveDownKey := "q"
 global guiDriveUpKey   := "e"
 global guiTapMs := 35
@@ -306,6 +310,12 @@ translationBlockReason() {
     return ""
 }
 
+scannerBlocksJ() {
+    global lastScannerTick, scannerGraceMs
+    return isEliteActive() && !A_IsSuspended
+        && ScannerSeenRecently(lastScannerTick, A_TickCount, scannerGraceMs)
+}
+
 isEliteGuiFocusActive() {
     global gateOnGuiFocus, statusReadOk, lastGuiFocus
     if (!isEliteActive())
@@ -457,8 +467,12 @@ handleFlightYDown() {
 }
 
 handleFlightYUp() {
-    global fssChordState
+    global fssChordState, lastScannerTick, scannerGraceMs
     if (fssChordState.Handle("Y_UP") = "FSD") {
+        if (ScannerSeenRecently(lastScannerTick, A_TickCount, scannerGraceMs)) {
+            notePulseEmit("FSD (Y) ignored: just left a scanner")
+            return
+        }
         SendEvent "{j}"
         notePulseEmit("FSD (Y)")
     }
@@ -769,7 +783,7 @@ PollStatus() {
             return
 
         global statusJsonPath, lastGuiFocus, lastOnFoot, lastDocked, statusReadOk
-        global statusLastGoodTick, statusStaleMs
+        global statusLastGoodTick, statusStaleMs, lastScannerTick
 
         try {
             txt := FileRead(statusJsonPath, "UTF-8")
@@ -797,6 +811,8 @@ PollStatus() {
             lastDocked := (fl & 1) != 0
             statusReadOk := true
             statusLastGoodTick := A_TickCount
+            if (IsScannerGuiFocus(gf))
+                lastScannerTick := A_TickCount
         } else {
             ; Half-written file: keep the last good status briefly.
             statusReadOk := StatusReadStillOk(statusLastGoodTick, A_TickCount, statusStaleMs)
@@ -894,6 +910,10 @@ PollJoyDrive() {
             bChordState.Reset()
             return
         }
+
+        ; Y held since before translation came back on: let it make chords, but not engage FSD.
+        if (jHeldFromScanner && !fssChordState.yHeld)
+            fssChordState.Handle("Y_DOWN_CONSUMED")
 
         if (bNow && !bPrev)
             bChordState.Handle("B_DOWN")
@@ -1035,14 +1055,15 @@ $^v::elitePasteOnce()
 ; "too many hotkeys" dialog while Y is held for map chords.
 $*j::{
     global yHotkeyHeld
-    if (yHotkeyHeld)
+    if (yHotkeyHeld || jHeldFromScanner)
         return
     yHotkeyHeld := true
     handleFlightYDown()
 }
 $*j up::{
-    global yHotkeyHeld
+    global yHotkeyHeld, jHeldFromScanner
     yHotkeyHeld := false
+    jHeldFromScanner := false
     handleFlightYUp()
 }
 
@@ -1059,5 +1080,20 @@ $*PgDn::{
     stepPressStart("PgDn")
 }
 $*PgDn up:: stepPressEnd("PgDn")
+
+#HotIf
+
+; In the scanners (and until Status.json says they are closed) translation is off, but
+; a raw J would still engage or drop supercruise. Tried only when the J above is not active.
+#HotIf scannerBlocksJ()
+
+$*j::{
+    global jHeldFromScanner
+    jHeldFromScanner := true
+}
+$*j up::{
+    global jHeldFromScanner
+    jHeldFromScanner := false
+}
 
 #HotIf

@@ -10,7 +10,15 @@ class FssChordLogic {
             case "Y_DOWN":
                 this.yHeld := true
                 return ""
+            case "Y_DOWN_CONSUMED":
+                ; Pressed while translation was off: chords still work, release does nothing.
+                this.yHeld := true
+                this.chordConsumed := true
+                return ""
             case "Y_UP":
+                ; A release whose press was never seen is not a Y tap.
+                if (!this.yHeld)
+                    return ""
                 this.yHeld := false
                 if (this.chordConsumed) {
                     if (!this.rbHeld)

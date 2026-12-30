@@ -28,5 +28,12 @@ AssertEqual(true, StatusReadStillOk(1000, 1025, 500), "One half-written read kee
 AssertEqual(true, StatusReadStillOk(1000, 1500, 500), "Still ok at the stale limit")
 AssertEqual(false, StatusReadStillOk(1000, 1501, 500), "Stale status past the limit is not ok")
 
+AssertEqual(true, IsScannerGuiFocus(9), "FSS is a scanner")
+AssertEqual(true, IsScannerGuiFocus(10), "Surface scanner is a scanner")
+AssertEqual(false, IsScannerGuiFocus(6), "Galaxy map is not: names are typed there")
+AssertEqual(false, ScannerSeenRecently(0, 500, 1000), "No scanner seen yet")
+AssertEqual(true, ScannerSeenRecently(5000, 6000, 1000), "J is blocked for the whole grace time")
+AssertEqual(false, ScannerSeenRecently(5000, 6001, 1000), "J is free after the grace time")
+
 FileAppend("PASS`n", "*")
 ExitApp(0)
