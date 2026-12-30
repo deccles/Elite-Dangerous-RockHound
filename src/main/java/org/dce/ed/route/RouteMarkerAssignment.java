@@ -175,21 +175,25 @@ public final class RouteMarkerAssignment {
             // next-stop TARGET on an earlier duplicate, except for the explicit end-to-start wrap.
             int targetStart = loopWrapTarget ? 0 : (currentRow >= 0 ? currentRow + 1 : 0);
             int targetEnd = loopWrapTarget && currentRow >= 0 ? currentRow : entries.size();
-            for (int i = targetStart; i < targetEnd; i++) {
-                RouteEntry e = entries.get(i);
-                if (!matchesTarget(e, targetSystemName, targetSystemAddress)) {
-                    continue;
-                }
-                if (e.markerKind == RouteMarkerKind.NONE) {
-                    if (chargingActive) {
-                        e.markerKind = RouteMarkerKind.PENDING_JUMP;
-                    } else {
-                        e.markerKind = RouteMarkerKind.TARGET;
-                    }
-                }
-                break;
+            RouteEntry target = firstTarget(entries, targetStart, targetEnd, targetSystemName, targetSystemAddress);
+            if (target == null) {
+                // Only behind CURRENT: the commander is going back to a system already passed.
+                target = firstTarget(entries, 0, targetStart, targetSystemName, targetSystemAddress);
+            }
+            if (target != null && target.markerKind == RouteMarkerKind.NONE) {
+                target.markerKind = chargingActive ? RouteMarkerKind.PENDING_JUMP : RouteMarkerKind.TARGET;
             }
         }
+    }
+
+    private static RouteEntry firstTarget(List<RouteEntry> entries, int from, int to,
+            String targetSystemName, long targetSystemAddress) {
+        for (int i = from; i < to; i++) {
+            if (matchesTarget(entries.get(i), targetSystemName, targetSystemAddress)) {
+                return entries.get(i);
+            }
+        }
+        return null;
     }
 
     private static boolean matchesTarget(RouteEntry e, String targetSystemName, long targetSystemAddress) {

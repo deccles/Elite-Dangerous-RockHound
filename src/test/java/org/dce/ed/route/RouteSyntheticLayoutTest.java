@@ -35,6 +35,28 @@ class RouteSyntheticLayoutTest {
     }
 
     @Test
+    void plottedRoute_targetBehindCurrent_reusesItsRow() {
+        RouteSession session = new RouteSession(null, j -> false);
+        session.replaceBaseRouteEntries(List.of(
+                coordRow("Alpha", 1L, 0, 0, 0),
+                coordRow("Beta", 2L, 10, 0, 0),
+                coordRow("Gamma", 3L, 20, 0, 0),
+                coordRow("Delta", 4L, 30, 0, 0)));
+        session.applyKnownCurrentSystem("Alpha", 1L, null);
+        session.applyKnownCurrentSystem("Beta", 2L, null);
+        session.applyKnownCurrentSystem("Gamma", 3L, null);
+        session.getTargetState().restoreFromPersistence("Beta", 2L, null, null, null);
+
+        List<RouteEntry> out = session.buildDisplaySnapshot(null, (n, a, p) -> null, false)
+                .displayedEntries();
+
+        assertEquals(List.of("Alpha", "Beta", "Gamma", "Delta"), out.stream().map(e -> e.systemName).toList());
+        assertEquals(RouteMarkerKind.TARGET, out.get(1).markerKind);
+        assertEquals(RouteMarkerKind.CURRENT, out.get(2).markerKind);
+        assertEquals(RouteMarkerKind.NONE, out.get(3).markerKind);
+    }
+
+    @Test
     void syntheticCurrentInsertedWithKnownCoordsAlongSegment() {
         List<RouteEntry> base = new ArrayList<>();
         base.add(coordRow("A", 1L, 0, 0, 0));

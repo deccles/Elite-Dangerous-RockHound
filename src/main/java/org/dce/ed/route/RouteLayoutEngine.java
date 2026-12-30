@@ -61,6 +61,11 @@ public final class RouteLayoutEngine {
                 entries, targetSystemName, targetSystemAddress, currentBaseIndex) >= 0) {
             return;
         }
+        // A plotted route has no loops: a target behind CURRENT is that row, going back.
+        if (!customRouteActive
+                && RouteGeometry.findSystemRow(entries, targetSystemName, targetSystemAddress) >= 0) {
+            return;
+        }
         Double[] coords = coordsResolver.resolve(targetSystemName, targetSystemAddress, null);
         RouteEntry synthetic = RouteEntry.syntheticSystem(targetSystemName, targetSystemAddress, coords,
                 RouteMarkerKind.TARGET);
