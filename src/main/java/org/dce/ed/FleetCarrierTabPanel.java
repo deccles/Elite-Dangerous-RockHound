@@ -310,11 +310,16 @@ public class FleetCarrierTabPanel extends RouteTabPanel {
 		if (stopButton == null) {
 			return; // the parent's constructor
 		}
-		boolean show = selectedStop() >= 0;
+		int stop = selectedStop();
+		boolean show = stop >= 0;
 		if (show) {
 			Rectangle cell = systemCellRect(table.getSelectedRow());
-			int size = cell.height - 4;
-			stopButton.setBounds(cell.x + cell.width - size - 2, cell.y + 1, size, size);
+			RouteStopOptions.label(stopButton, canPark(stop), table.getFont());
+			if (stopButton.getPreferredSize().width > cell.width / 2) {
+				stopButton.setText(null); // a narrow table: the name needs the room
+			}
+			int width = stopButton.getPreferredSize().width;
+			stopButton.setBounds(cell.x + cell.width - width - 2, cell.y + 1, width, cell.height - 4);
 		}
 		stopButton.setVisible(show);
 	}

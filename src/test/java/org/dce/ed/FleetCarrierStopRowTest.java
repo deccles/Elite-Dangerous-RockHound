@@ -57,6 +57,31 @@ class FleetCarrierStopRowTest {
             p.table.setRowSelectionInterval(2, 2);
             assertTrue(b.isVisible());
             assertEquals(2, p.table.rowAtPoint(b.getLocation()));
+            assertTrue(b.getText() == null || b.getText().isEmpty(), "no room for a label");
+            p.table.getColumnModel().getColumn(p.table.columnAtPoint(b.getLocation())).setWidth(290);
+            p.rebuildDisplayedEntries();
+            assertEquals("Planet", b.getText());
+            assertTrue(b.getWidth() >= b.getPreferredSize().width, "its whole label shows");
+            BufferedImage drawn = new BufferedImage(b.getWidth(), b.getHeight(), BufferedImage.TYPE_INT_RGB);
+            b.paint(drawn.getGraphics());
+            assertEquals(org.dce.ed.ui.EdoUi.User.MAIN_TEXT.getRGB(), drawn.getRGB(2, 2), "stands out on the row");
+            String pictures = System.getProperty("edo.test.pictures");
+            if (pictures != null) {
+                p.routeSessionForTests().getBaseRouteEntries().get(2).stopBody = rows.get(2).systemName + " 4 a";
+                p.rebuildDisplayedEntries();
+                BufferedImage image = new BufferedImage(560, 300, BufferedImage.TYPE_INT_RGB);
+                Graphics2D g = image.createGraphics();
+                p.paint(g);
+                g.dispose();
+                try {
+                    ImageIO.write(image, "png", new File(pictures, "stop-row.png"));
+                } catch (java.io.IOException ex) {
+                    throw new java.io.UncheckedIOException(ex);
+                }
+            }
+            p.table.setRowSelectionInterval(1, 1);
+            assertEquals("Hold", b.getText(), "the carrier is here");
+            p.table.setRowSelectionInterval(2, 2);
             p.rebuildDisplayedEntries();
             assertEquals(2, p.table.getSelectedRow());
             assertTrue(b.isVisible());

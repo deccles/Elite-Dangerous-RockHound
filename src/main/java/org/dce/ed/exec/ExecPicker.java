@@ -500,7 +500,12 @@ final class ExecPicker {
     }
 
     /** A small chevron, drawn because not every font has one. */
-    record Arrow(boolean down, Font font) implements Icon {
+    /** @param color null for the usual colours */
+    record Arrow(boolean down, Font font, Color color) implements Icon {
+
+        Arrow(boolean down, Font font) {
+            this(down, font, null);
+        }
 
         private int size() {
             return Math.max(6, font.getSize() / 2);
@@ -520,7 +525,7 @@ final class ExecPicker {
         public void paintIcon(Component c, Graphics g, int x, int y) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(c.isEnabled() ? EdoUi.User.MAIN_TEXT : EdoUi.Internal.OUTLINE_IDLE);
+            g2.setColor(color != null ? color : c.isEnabled() ? EdoUi.User.MAIN_TEXT : EdoUi.Internal.OUTLINE_IDLE);
             g2.setStroke(new BasicStroke(2f));
             int s = size() - 1;
             if (down) {

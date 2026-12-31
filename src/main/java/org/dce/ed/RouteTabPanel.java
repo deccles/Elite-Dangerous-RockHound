@@ -4412,12 +4412,11 @@ public class RouteTabPanel extends JPanel {
 				}
 				// With a chevron, stay near the left of the name cell (not full body indent).
 				int left = bodyChevron ? 2 : (6 + indent * 14);
-				int right = 4;
+				int right = 4 + stopOptionsWidth(row);
 				if (e != null && !e.isBodyRow && (e.stopHold || e.stopBody != null)) {
 					if (e.stopHold) {
 						l.setIcon(new HoldIcon(Math.max(8, l.getFont().getSize() * 2 / 3)));
 					}
-					right += stopOptionsWidth(row);
 					int room = table.getColumnModel().getColumn(column).getWidth() - left - right
 							- (e.stopHold ? l.getIcon().getIconWidth() + l.getIconTextGap() : 0);
 					l.setText(stopText(e, l.getFontMetrics(l.getFont()), room));

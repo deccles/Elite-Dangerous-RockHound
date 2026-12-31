@@ -1,6 +1,9 @@
 package org.dce.ed.exec;
 
 import java.awt.Cursor;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -9,6 +12,7 @@ import java.util.function.Supplier;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
 import org.dce.ed.OverlayPreferences;
@@ -30,17 +34,40 @@ public final class RouteStopOptions {
     private RouteStopOptions() {
     }
 
-    /** The small button that opens the list. */
+    /** The button that opens the list; filled, so that it stands out on the selected row. */
     public static JButton button() {
-        JButton b = new JButton(new ExecPicker.Arrow(true, OverlayPreferences.getUiFont()));
+        JButton b = new JButton() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                // Itself: the overlay makes its buttons see-through, which would leave dark text on the row.
+                g.setColor(getBackground());
+                g.fillRect(0, 0, getWidth(), getHeight());
+                super.paintComponent(g);
+            }
+        };
+        b.setHorizontalTextPosition(SwingConstants.LEFT);
+        b.setMargin(new Insets(0, 0, 0, 0));
         b.setFocusable(false);
         b.setOpaque(true);
         b.setContentAreaFilled(false);
-        b.setBackground(EdoUi.Internal.HIT_PLATE_BG);
-        b.setBorder(BorderFactory.createLineBorder(EdoUi.User.MAIN_TEXT));
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        b.setToolTipText("Options for this stop");
+        label(b, true, OverlayPreferences.getUiFont());
         return b;
+    }
+
+    /** Says what the list is for at this stop: the planet to park at, or only whether to wait there. */
+    public static void label(JButton b, boolean canPark, Font font) {
+        b.setText(canPark ? "Planet" : "Hold");
+        b.setToolTipText(canPark ? "Choose the planet or station to park at, or hold here"
+                : "Choose whether the carrier waits here");
+        b.setFont(font.deriveFont(Font.BOLD));
+        b.setForeground(EdoUi.Internal.HIT_PLATE_BG);
+        b.setBackground(EdoUi.User.MAIN_TEXT);
+        b.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 6));
+        b.setIcon(new ExecPicker.Arrow(true, font, EdoUi.Internal.HIT_PLATE_BG));
+        b.setIconTextGap(6);
     }
 
     /**
