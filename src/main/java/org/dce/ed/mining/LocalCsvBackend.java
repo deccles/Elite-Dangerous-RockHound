@@ -1,5 +1,6 @@
 package org.dce.ed.mining;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -18,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import org.dce.ed.MiningTabPanel;
 
@@ -98,7 +100,16 @@ public final class LocalCsvBackend implements ProspectorLogBackend {
             return basePath;
         }
         String title = MiningSheetTitles.sheetTitleForCommander(commander);
-        return basePath.resolve(title + ".csv");
+        Path file = basePath.resolve(title + ".csv");
+        if (Files.exists(file) || !Files.isDirectory(basePath)) {
+            return file;
+        }
+        // The same commander may be spelled with other capitals, which are another file where names are case-sensitive.
+        try (Stream<Path> files = Files.list(basePath)) {
+            return files.filter(p -> p.getFileName().toString().equalsIgnoreCase(title + ".csv")).findFirst().orElse(file);
+        } catch (IOException e) {
+            return file;
+        }
     }
 
     @Override
