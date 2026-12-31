@@ -345,6 +345,7 @@ public final class OverlayMenuStatusBar {
             }
         });
 
+        strip.add(new org.dce.ed.ui.tour.TourButton());
         strip.add(hammer);
         strip.add(gear);
 

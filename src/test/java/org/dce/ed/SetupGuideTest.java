@@ -6,9 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import javax.swing.JButton;
 
 import org.dce.ed.SetupGuideChecks.Facts;
 import org.dce.ed.SetupGuideChecks.Item;
@@ -108,5 +111,14 @@ class SetupGuideTest {
         Files.createDirectories(f.getParent());
         Files.writeString(f, "<DisplayConfig>\n\t<FullScreen>1</FullScreen>\n</DisplayConfig>");
         assertEquals(1, SetupGuideChecks.fullScreen(dir.toString()));
+    }
+
+    @Test
+    void theTourOpensOnlyWhenAskedForAndAfterTheGuideIsGone() {
+        List<String> done = new ArrayList<>();
+        JButton tour = SetupGuide.tourButton(() -> done.add("guide closed"), () -> done.add("tour opened"));
+        assertTrue(done.isEmpty());
+        tour.doClick(0);
+        assertEquals(List.of("guide closed", "tour opened"), done);
     }
 }

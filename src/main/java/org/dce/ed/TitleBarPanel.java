@@ -29,6 +29,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.ImageIcon;
 import javax.swing.border.EmptyBorder;
 import org.dce.ed.ui.EdoUi;
+import org.dce.ed.ui.tour.TourButton;
 import org.dce.ed.util.AppIconUtil;
 
 /**
@@ -212,6 +213,7 @@ public class TitleBarPanel extends JPanel {
 
         JPanel rightPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 4));
         rightPanel.setOpaque(false);
+        rightPanel.add(new TourButton());
         rightPanel.add(hammerButton);
         rightPanel.add(settingsButton);
         rightPanel.add(passThroughToggleButton);
@@ -307,6 +309,7 @@ public class TitleBarPanel extends JPanel {
             for (Component child : container.getComponents()) {
                 if (child instanceof CloseButton || child instanceof MinimizeButton
                         || child instanceof SettingsButton || child instanceof HammerButton
+                        || child instanceof TourButton
                         || child instanceof TitleBarPanel.PassThroughToggleButton) {
                     continue;
                 }

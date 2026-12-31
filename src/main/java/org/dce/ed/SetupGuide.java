@@ -5,6 +5,7 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dialog;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Rectangle;
 import java.awt.Window;
@@ -36,6 +37,7 @@ import org.dce.ed.ui.EdoDialogTitleBar;
 import org.dce.ed.ui.EdoUi;
 import org.dce.ed.ui.OverlayCheckBoxStyle;
 import org.dce.ed.ui.OverlayOutlineButtonStyle;
+import org.dce.ed.ui.tour.RockHoundTour;
 import org.dce.ed.util.AppIconUtil;
 
 /**
@@ -182,9 +184,25 @@ public final class SetupGuide {
         footer.setOpaque(false);
         footer.setBorder(new EmptyBorder(8, 16, 14, 16));
         footer.add(hide, BorderLayout.WEST);
-        footer.add(close, BorderLayout.EAST);
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        buttons.setOpaque(false);
+        buttons.add(tourButton(dialog::dispose, RockHoundTour::open));
+        buttons.add(close);
+        footer.add(buttons, BorderLayout.EAST);
         root.add(footer, BorderLayout.SOUTH);
         return root;
+    }
+
+    /** The guide stays on top of everything, so it makes way for the tour. */
+    static JButton tourButton(Runnable closeGuide, Runnable openTour) {
+        JButton tour = new JButton("Take the tour");
+        OverlayOutlineButtonStyle.applyPrimaryHitSafe(tour, OverlayPreferences.getUiFont());
+        tour.setToolTipText("Closes this guide. You can open it again from Preferences > Overlay.");
+        tour.addActionListener(e -> {
+            closeGuide.run();
+            openTour.run();
+        });
+        return tour;
     }
 
     private void show(List<Item> items) {
