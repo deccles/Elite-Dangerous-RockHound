@@ -11,8 +11,13 @@ public enum SystemTabTableSortMode {
     /** Closest to system entry / primary first ({@code DistanceFromArrivalLS}). */
     FROM_STAR,
 
-    /** Highest exploration value first (exobiology, geo signals, high-value worlds). */
+    /** Bodies worth money first, then the rest; each group closest to the commander first. */
     BY_VALUE;
+
+    /** Whether this mode orders by distance from the ship, so rows must follow the ship as it moves. */
+    public boolean usesShipDistance() {
+        return this == FROM_SHIP || this == BY_VALUE;
+    }
 
     public static SystemTabTableSortMode fromPrefsString(String s) {
         if (s == null) {

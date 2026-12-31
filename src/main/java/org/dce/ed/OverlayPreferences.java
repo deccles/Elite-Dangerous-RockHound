@@ -195,6 +195,7 @@ public final class OverlayPreferences {
     /** System plan map Play: orbit-model days advanced per wall-clock second (slider range 1–500; default 110). */
     private static final String KEY_SYSTEM_TAB_ORBIT_ANIM_DAYS_PER_WALL_SECOND = "system.planMap.orbitAnim.daysPerWallSecond";
     /** True-scale map view tilt 0…90 ({@link org.dce.ed.systemmap.MapViewProjection}). */
+    private static final String KEY_SYSTEM_MAP_LEAN_DEG = "system.map.leanDeg";
     private static final String KEY_SYSTEM_PLAN_MAP_VIEW_TILT_DEG = "system.planMap.viewTiltDeg";
     /** Whether the System tab includes the plan map. New key intentionally disables it after upgrades. */
     private static final String KEY_SYSTEM_PLAN_MAP_ENABLED = "system.planMap.enabled";
@@ -1110,8 +1111,9 @@ public final class OverlayPreferences {
         flushBackingStore();
     }
 
+    /** True for every sort that uses distance from the ship, including the money sort. */
     public static boolean isSystemTabDistanceFromShip() {
-        return getSystemTabTableSortMode() == SystemTabTableSortMode.FROM_SHIP;
+        return getSystemTabTableSortMode().usesShipDistance();
     }
 
     public static void setSystemTabDistanceFromShip(boolean enabled) {
@@ -1248,6 +1250,16 @@ public final class OverlayPreferences {
 
     public static void setSystemPlanMapCollapsed(boolean collapsed) {
         PREFS.putBoolean(KEY_SYSTEM_PLAN_MAP_COLLAPSED, collapsed);
+        flushBackingStore();
+    }
+
+    /** How far the System map leans: 0 from above, 90 edge on. */
+    public static int getSystemMapLeanDegrees() {
+        return clampSystemPlanMapViewTiltDegrees(PREFS.getInt(KEY_SYSTEM_MAP_LEAN_DEG, 55));
+    }
+
+    public static void setSystemMapLeanDegrees(int degrees) {
+        PREFS.putInt(KEY_SYSTEM_MAP_LEAN_DEG, clampSystemPlanMapViewTiltDegrees(degrees));
         flushBackingStore();
     }
 

@@ -693,7 +693,7 @@ public class PreferencesDialog extends JDialog {
 						+ "approached body until a new approach.<br>"
 						+ "<b>HUD target (sticky)</b>: the HUD navigation body; clearing the target keeps that body "
 						+ "until you select another (plan-map ▲ follows the target). Active ApproachBody always overrides.<br>"
-						+ "Optional <b>Auto-zoom to destination subsystem</b> frames the target cluster on the plan map.<br>"
+						+ "<b>Move the map to new targets</b> works with either choice.<br>"
 						+ "Docked on a fleet carrier → the carrier’s parked orbit body.</html>");
 		systemTabShipRefModeComboBox.setRenderer(new DefaultListCellRenderer() {
 			private static final long serialVersionUID = 1L;
@@ -712,15 +712,12 @@ public class PreferencesDialog extends JDialog {
 		stc.gridx = 0;
 		stc.gridy++;
 		stc.gridwidth = 2;
-		systemPlanMapAutoZoomHudTargetCheckBox = new JCheckBox("Auto-zoom to destination subsystem",
+		systemPlanMapAutoZoomHudTargetCheckBox = new JCheckBox("Move the map to new targets",
 				OverlayPreferences.isSystemPlanMapAutoZoomHudTargetSubsystem());
 		systemPlanMapAutoZoomHudTargetCheckBox.setOpaque(false);
 		systemPlanMapAutoZoomHudTargetCheckBox.setToolTipText(
-				"<html>When <b>HUD target (sticky)</b> is selected and you target a body on the HUD, "
-						+ "the plan map smoothly pans and zooms to frame a useful cluster "
-						+ "(≤7 s; skips zoom-out when already near scale).<br>"
-						+ "Wide binaries: both stars (A+B) unless you target a branch star that has planets.<br>"
-						+ "Does not apply in Approach body mode.</html>");
+				"<html>When you target a body, the map moves to the family of bodies it belongs to."
+						+ "<br>Approaching a body always moves the map there.</html>");
 		systemTabPrefsPanel.add(systemPlanMapAutoZoomHudTargetCheckBox, stc);
 		stc.gridwidth = 1;
 

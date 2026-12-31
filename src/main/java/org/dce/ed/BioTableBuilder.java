@@ -24,9 +24,6 @@ final class BioTableBuilder {
     /** Match Dist column display ({@code %.0f Ls}) so sub-ls jitter does not reshuffle rows. */
     private static final double DIST_LS_SORT_QUANTUM = 1.0;
 
-    /** Sort tie-breaker for geo-only bodies when no credit estimate is available. */
-    private static final long GEO_EXPLORATION_SORT_NOMINAL_CREDITS = 1L;
-
     private BioTableBuilder() {
         // utility
     }
@@ -329,15 +326,22 @@ final class BioTableBuilder {
             boolean shipCentricAnchorMissing,
             java.util.Map<Integer, Double> geometryFallbackDistLs) {
         return buildRows(bodiesByMapKey, shouldCollapse, hideBioDetailRowsForBodyIds, distanceFromShipMode,
-                shipCentricDistLs, shipCentricAnchorMissing, false, geometryFallbackDistLs);
+                shipCentricDistLs, shipCentricAnchorMissing, null, null, geometryFallbackDistLs);
     }
 
+    /**
+     * @param worthMoneyFirstThresholdCredits when non-null, bodies worth money ({@link #isWorthMoney}) come before the
+     *                                        rest; each group is still ordered by distance
+     * @param currentBodyKey map key of the body the commander is at, listed first when bodies worth money come first,
+     *                       whatever it is still worth; null when not at a body
+     */
     static List<Row> buildRows(java.util.Map<Integer, BodyInfo> bodiesByMapKey, boolean shouldCollapse,
             Set<Integer> hideBioDetailRowsForBodyIds,
             boolean distanceFromShipMode,
             java.util.Map<Integer, Double> shipCentricDistLs,
             boolean shipCentricAnchorMissing,
-            boolean sortByExplorationValue,
+            Long worthMoneyFirstThresholdCredits,
+            Integer currentBodyKey,
             java.util.Map<Integer, Double> geometryFallbackDistLs) {
         if (bodiesByMapKey == null || bodiesByMapKey.isEmpty()) {
             return new ArrayList<>();
@@ -350,35 +354,47 @@ final class BioTableBuilder {
             }
         }
 
-        final boolean sortByShip = !sortByExplorationValue && distanceFromShipMode && !shipCentricAnchorMissing
+        final boolean sortByShip = distanceFromShipMode && !shipCentricAnchorMissing
                 && shipCentricDistLs != null && !shipCentricDistLs.isEmpty();
 
-        // Value mode — highest exploration payout first; distance modes — closest first.
+        final Set<Integer> worthMoneyKeys = new HashSet<>();
+        if (worthMoneyFirstThresholdCredits != null) {
+            for (java.util.Map.Entry<Integer, BodyInfo> ent : sorted) {
+                if (isWorthMoney(ent.getValue(), worthMoneyFirstThresholdCredits.longValue())) {
+                    worthMoneyKeys.add(ent.getKey());
+                }
+            }
+        }
+
+        final Integer pinnedKey = worthMoneyFirstThresholdCredits != null ? currentBodyKey : null;
+
+        // Closest first; in money mode, the current body leads, then everything worth money, then the rest.
         sorted.sort((ea, eb) -> {
             BodyInfo a = ea.getValue();
             BodyInfo b = eb.getValue();
             if (a == null || b == null) {
                 return 0;
             }
-            if (sortByExplorationValue) {
-                int cmp = Long.compare(explorationValueSortKey(b), explorationValueSortKey(a));
-                if (cmp != 0) {
-                    return cmp;
-                }
+            int cmp = Boolean.compare(eb.getKey().equals(pinnedKey), ea.getKey().equals(pinnedKey));
+            if (cmp != 0) {
+                return cmp;
+            }
+            cmp = Boolean.compare(worthMoneyKeys.contains(eb.getKey()), worthMoneyKeys.contains(ea.getKey()));
+            if (cmp != 0) {
+                return cmp;
+            }
+            double aDist;
+            double bDist;
+            if (sortByShip) {
+                aDist = shipCentricDistanceSortKey(ea.getKey(), a, shipCentricDistLs);
+                bDist = shipCentricDistanceSortKey(eb.getKey(), b, shipCentricDistLs);
             } else {
-                double aDist;
-                double bDist;
-                if (sortByShip) {
-                    aDist = shipCentricDistanceSortKey(ea.getKey(), a, shipCentricDistLs);
-                    bDist = shipCentricDistanceSortKey(eb.getKey(), b, shipCentricDistLs);
-                } else {
-                    aDist = arrivalOrGeometrySortKey(a, ea.getKey(), geometryFallbackDistLs);
-                    bDist = arrivalOrGeometrySortKey(b, eb.getKey(), geometryFallbackDistLs);
-                }
-                int cmp = Double.compare(distanceSortKeyForTable(aDist), distanceSortKeyForTable(bDist));
-                if (cmp != 0) {
-                    return cmp;
-                }
+                aDist = arrivalOrGeometrySortKey(a, ea.getKey(), geometryFallbackDistLs);
+                bDist = arrivalOrGeometrySortKey(b, eb.getKey(), geometryFallbackDistLs);
+            }
+            cmp = Double.compare(distanceSortKeyForTable(aDist), distanceSortKeyForTable(bDist));
+            if (cmp != 0) {
+                return cmp;
             }
             int keyCmp = Integer.compare(ea.getKey().intValue(), eb.getKey().intValue());
             if (keyCmp != 0) {
@@ -840,32 +856,19 @@ final class BioTableBuilder {
     }
 
     /**
-     * Credits used to order bodies when sorting by exploration value (high-value worlds, remaining exobiology max,
-     * geo signals).
+     * Whether the body still has something worth flying to: a high-value world, or unsampled exobiology whose best
+     * case reaches the threshold (the same rule that highlights the amount in the Bio column).
      */
-    static long explorationValueSortKey(BodyInfo b) {
+    static boolean isWorthMoney(BodyInfo b, long valuableThresholdCredits) {
         if (b == null) {
-            return 0L;
+            return false;
         }
-        long max = 0L;
         if (b.isHighValue()) {
-            max = Math.max(max, ValuableBodyExplorationEstimate.resolveCreditsForDisplay(b));
+            return true;
         }
-        if (b.hasBio()) {
-            BioColumnHeaderParts parts = buildBioColumnHeaderParts(b);
-            if (parts != null && parts.maxRemainingCredits != null) {
-                max = Math.max(max, parts.maxRemainingCredits.longValue());
-            } else {
-                long bioMax = getMaxBioEstimatedCredits(b);
-                if (bioMax > Long.MIN_VALUE) {
-                    max = Math.max(max, bioMax);
-                }
-            }
-        }
-        if (b.hasGeo() && max <= 0L) {
-            max = GEO_EXPLORATION_SORT_NOMINAL_CREDITS;
-        }
-        return max;
+        BioColumnHeaderParts parts = buildBioColumnHeaderParts(b);
+        return parts != null && parts.maxRemainingCredits != null
+                && parts.maxRemainingCredits.longValue() >= valuableThresholdCredits;
     }
 
     private static long maxBioValue(BodyInfo b) {

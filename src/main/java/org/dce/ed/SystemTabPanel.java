@@ -117,6 +117,8 @@ import org.dce.ed.ui.tabdock.OverlayTabId;
 import org.dce.ed.ui.TransparentViewportUI;
 import org.dce.ed.util.EdsmClient;
 import org.dce.ed.util.FssEdsmBackfill;
+import org.dce.ed.systemmap.orrery.OrreryDistances;
+import org.dce.ed.systemmap.orrery.OrreryPanel;
 import org.dce.ed.systemmap.SystemMapRules;
 import org.dce.ed.systemmap.SystemSession;
 import org.dce.ed.systemmap.SystemSessionFactory;
@@ -127,7 +129,6 @@ import org.dce.ed.ui.EdoMiningSplitPaneUi;
 import org.dce.ed.ui.HoverClickPoller;
 import org.dce.ed.ui.OrbitPlaybackTransportIcons;
 import org.dce.ed.ui.LeafIcon;
-import org.dce.ed.ui.SystemPlanMapPanel;
 /**
  * System tab – now a *pure UI* renderer.
  *
@@ -200,7 +201,7 @@ public class SystemTabPanel extends JPanel {
     /** Table/map split ratio saved before collapse; restored by expand. */
     private double systemPlanMapSplitRatioBeforeCollapse = OverlayPreferences.getSystemTabPanelTableSplitRatio();
     /** Bottom panel: top-down plan of approximate body and ship positions. */
-    private final SystemPlanMapPanel systemPlanMapPanel = new SystemPlanMapPanel();
+    private final OrreryPanel systemPlanMapPanel = new OrreryPanel();
     private final JTextField headerLabel;
     private final SystemBodiesTableModel tableModel;
     private DefaultTableCellRenderer systemBodiesTextCellRenderer;
@@ -412,7 +413,7 @@ public class SystemTabPanel extends JPanel {
 
 	/**
 	 * Mouse pass-through: scroll the bodies table when the pointer is over it and the vertical bar is
-	 * active; otherwise zoom the orbital map (or nudge view-tilt) when over those controls.
+	 * active; otherwise open or leave a body on the map (or nudge view-tilt) when over those controls.
 	 */
 	public boolean applyPassThroughWheelIfHit(int screenX, int screenY, int wheelRotation) {
 		if (applyPassThroughMapViewTiltWheelIfHit(screenX, screenY, wheelRotation)) {
@@ -457,7 +458,8 @@ public class SystemTabPanel extends JPanel {
 				&& SelectiveHitSupport.containsScreenPoint(systemBodyScrollPane, screenPoint)) {
 			return true;
 		}
-		return SelectiveHitSupport.containsScreenPoint(systemPlanMapToolbar, screenPoint);
+		return SelectiveHitSupport.containsScreenPoint(systemPlanMapToolbar, screenPoint)
+				|| systemPlanMapPanel.isPointerOverTarget(screenPoint);
 	}
 
 	/**
@@ -883,7 +885,7 @@ public class SystemTabPanel extends JPanel {
         configureDistModeToggleButton(distFromStarButton,
                 "Sort by distance from system entry / star (journal DistanceFromArrivalLS)");
         configureDistModeToggleButton(distByValueButton,
-                "Sort by exploration value (exobiology, geological signals, high-value worlds)");
+                "The body you are at, then bodies worth money, then everything else; each closest to your ship first");
         distFromShipButton.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseEntered(MouseEvent e) {
@@ -978,8 +980,8 @@ public class SystemTabPanel extends JPanel {
         JPanel mapToolbarMain = new JPanel(new FlowLayout(FlowLayout.LEADING, 8, 2));
         mapToolbarMain.setOpaque(false);
         systemPlanMapToolbar = mapToolbar;
-        int savedViewTilt = OverlayPreferences.getSystemPlanMapViewTiltDegrees();
-        systemPlanMapPanel.setViewTiltDegrees(savedViewTilt, false);
+        int savedViewTilt = OverlayPreferences.getSystemMapLeanDegrees();
+        systemPlanMapPanel.setLeanDegrees(savedViewTilt);
         mapViewTiltLabel = new JLabel("View:");
         mapViewTiltLabel.setForeground(EdoUi.User.MAIN_TEXT);
         mapViewTiltSlider = new JSlider(0, 90, savedViewTilt);
@@ -994,6 +996,10 @@ public class SystemTabPanel extends JPanel {
         mapViewTiltValueLabel = new JLabel(savedViewTilt + "°");
         mapViewTiltValueLabel.setForeground(EdoUi.User.MAIN_TEXT);
         mapViewTiltSlider.addChangeListener(e -> onMapViewTiltSliderChanged());
+        systemPlanMapPanel.setLeanListener((degrees, done) -> {
+            mapViewTiltSlider.setValueIsAdjusting(!done);
+            mapViewTiltSlider.setValue(degrees);
+        });
         mapViewTiltCluster = new JPanel(new FlowLayout(FlowLayout.LEADING, 4, 0));
         mapViewTiltCluster.setOpaque(false);
         mapViewTiltCluster.add(mapViewTiltLabel);
@@ -1853,8 +1859,7 @@ public class SystemTabPanel extends JPanel {
 
             boolean bioMutated = applyBioExpandCollapseForTargetChange(previousTargetBodyId, targetBodyId);
 
-            if (changed && newBodyId != null
-                    && OverlayPreferences.getSystemTabShipRefMode() == SystemTabShipRefMode.TARGETED_BODY
+            if (newBodyId != null && !newBodyId.equals(previousTargetBodyId)
                     && OverlayPreferences.isSystemPlanMapAutoZoomHudTargetSubsystem()) {
                 pendingHudTargetMapZoomBodyId = newBodyId;
             }
@@ -2135,11 +2140,8 @@ public class SystemTabPanel extends JPanel {
             requestRebuild();
         }
         if (id >= 0 && approachRefChanged) {
-            final int logId = id;
-            SwingUtilities.invokeLater(() -> {
-                systemPlanMapPanel.focusCameraOnApproachedBody(logId);
-                systemPlanMapPanel.logOrbitRingCentersForApproachDebug(logId);
-            });
+            final int approached = id;
+            SwingUtilities.invokeLater(() -> systemPlanMapPanel.focusApproach(planMapBodyId(approached)));
         }
     }
 
@@ -2401,9 +2403,11 @@ public class SystemTabPanel extends JPanel {
             hiddenBioDetails.remove(latched);
         }
         SystemTabTableSortMode tableSortMode = OverlayPreferences.getSystemTabTableSortMode();
-        boolean sortByValue = tableSortMode == SystemTabTableSortMode.BY_VALUE;
+        Long worthMoneyFirstThresholdCr = tableSortMode == SystemTabTableSortMode.BY_VALUE
+                ? Long.valueOf(OverlayPreferences.getMiningExobiologyValuableBioThresholdCredits())
+                : null;
         boolean orbitGeom = orbitGeometryEnabled();
-        boolean shipDistMode = orbitGeom && !sortByValue && tableSortMode == SystemTabTableSortMode.FROM_SHIP;
+        boolean shipDistMode = orbitGeom && tableSortMode.usesShipDistance();
         Map<Integer, Double> shipCentric = shipDistMode ? computeShipCentricDistancesLs() : null;
         boolean shipAnchorMissing = shipDistMode && (shipCentric == null || shipCentric.isEmpty());
         if (shipAnchorMissing) {
@@ -2414,12 +2418,8 @@ public class SystemTabPanel extends JPanel {
         Map<Integer, Double> geometryFallbackDistLs = null;
         if (orbitGeom && !shipDistMode && bodies != null && !bodies.isEmpty()) {
             int anchKey = SystemOrbitGeometry.primaryAnchorBodyMapKey(bodies);
-            Map<Integer, double[]> posGeom = SystemOrbitGeometry.bodyPositionsMetres(bodies, tableDistanceEpoch(),
-                    freezeBarycentreStarsDuringOrbitAnim());
-            double[] anchPos = posGeom != null ? posGeom.get(Integer.valueOf(anchKey)) : null;
-            if (anchPos != null && anchPos.length >= 3) {
-                geometryFallbackDistLs = SystemOrbitGeometry.distancesFromPointLs(bodies, anchPos);
-            }
+            geometryFallbackDistLs = OrreryDistances.fromShipLs(bodies, anchKey, null, null, null, null,
+                    tableDistanceEpoch());
         }
 
         List<Row> rows = BioTableBuilder.buildRows(systemTableBodiesExcludingBarycentres(bodies), false,
@@ -2427,7 +2427,8 @@ public class SystemTabPanel extends JPanel {
                 shipDistMode,
                 shipCentric,
                 false,
-                sortByValue,
+                worthMoneyFirstThresholdCr,
+                nearBodyId,
                 geometryFallbackDistLs);
         injectIntermediateDestinationRow(rows);
         tableModel.setRows(rows);
@@ -2544,68 +2545,23 @@ public class SystemTabPanel extends JPanel {
         } else {
             mapEpoch = Instant.now();
         }
-        Map<Integer, double[]> pos = SystemOrbitGeometry.bodyPositionsMetres(bodies, mapEpoch,
-                freezeBarycentreStarsDuringOrbitAnim());
         updateSystemModelStatus();
-        Integer shipAnchorMap = resolvePlanMapShipAnchorBodyId();
-        double[] ship = null;
-        if (shipAnchorMap != null) {
-            ship = SystemOrbitGeometry.shipPositionMetres(
-                    bodies,
-                    pos,
-                    shipAnchorMap.intValue(),
-                    statusLatitude,
-                    statusLongitude,
-                    statusAltitude,
-                    statusPlanetRadius);
-        }
-        Integer planMapTriangleAnchor = resolvePlanMapTriangleAnchorBodyId();
-        Integer proximityHighlight = null;
-        if (nearBodyId != null && bodies.containsKey(nearBodyId)
-                && !Objects.equals(nearBodyId, planMapTriangleAnchor)) {
-            proximityHighlight = nearBodyId;
-        }
-        boolean orbitMapFastUpdate = orbitAnimDemoActive || orbitAnimFreezeEpoch != null;
-        if (orbitMapFastUpdate) {
-            if (systemPlanMapPanel.tryApplyPositionUpdate(
-                    bodies, pos, ship, planMapTriangleAnchor, proximityHighlight, orbitAnimDemoActive, mapEpoch)) {
-                return;
-            }
-            if (orbitAnimDemoActive) {
-                orbitAnimDemoActive = false;
-                if (orbitAnimDemoTimer != null) {
-                    orbitAnimDemoTimer.stop();
-                }
-                if (orbitAnimPlayButton != null) {
-                    orbitAnimPlayButton.setSelected(false);
-                }
-            }
-        }
-        boolean hudZoomPending = pendingHudTargetMapZoomBodyId != null;
-        systemPlanMapPanel.setSkipProximityHopForHudTarget(hudZoomPending);
-        systemPlanMapPanel.setScene(bodies, pos, ship, planMapTriangleAnchor, proximityHighlight,
-                orbitAnimDemoActive, mapEpoch, systemSession);
-        systemPlanMapPanel.setSkipProximityHopForHudTarget(false);
-        finishPendingHudTargetMapZoom();
-    }
-
-    private void finishPendingHudTargetMapZoom() {
-        Integer zoomBody = pendingHudTargetMapZoomBodyId;
+        long address = state.getSystemAddress();
+        Object systemKey = address != 0L ? Long.valueOf(address) : String.valueOf(state.getSystemName());
+        Integer target = targetBodyId != null ? Integer.valueOf(planMapBodyId(targetBodyId.intValue())) : null;
+        systemPlanMapPanel.setScene(snapshotBodiesForGeometry(bodies), systemKey, resolvePlanMapShipAnchorBodyId(),
+                nearBodyId, target, mapEpoch, orbitAnimPlayBaseEpoch);
+        Integer newTarget = pendingHudTargetMapZoomBodyId;
         pendingHudTargetMapZoomBodyId = null;
-        if (zoomBody == null || orbitAnimDemoActive) {
-            return;
+        if (newTarget != null) {
+            systemPlanMapPanel.focusTarget(planMapBodyId(newTarget.intValue()));
         }
-        Map<Integer, BodyInfo> bodies = state.getBodies();
-        Integer mapKey = bodyMapKeyForJournalId(bodies, zoomBody.intValue());
-        if (mapKey == null) {
-            return;
-        }
-        systemPlanMapPanel.focusCameraOnHudTargetSubsystem(mapKey.intValue());
     }
 
-    /** True-scale orbit sim advances wide-binary stars on the mutual barycentre ring. */
-    private boolean freezeBarycentreStarsDuringOrbitAnim() {
-        return false;
+    /** The body's key on the map, or the journal's id while it is not scanned yet. */
+    private int planMapBodyId(int journalId) {
+        Integer key = bodyMapKeyForJournalId(state.getBodies(), journalId);
+        return key != null ? key.intValue() : journalId;
     }
 
     /** Pause fast-forward: freeze map at current sim instant (do not rewind to play T+0). */
@@ -2618,7 +2574,6 @@ public class SystemTabPanel extends JPanel {
             orbitAnimFreezeEpoch = orbitAnimSimInstant;
         }
         refreshPlanMap();
-        systemPlanMapPanel.syncViewCenterToSubsystemHubAfterOrbitPause();
     }
 
     /**
@@ -2640,20 +2595,7 @@ public class SystemTabPanel extends JPanel {
         } finally {
             orbitAnimSuppressPlayToggleHandler = false;
         }
-        Map<Integer, BodyInfo> bodies = state.getBodies();
-        Integer planMapTriangleAnchor = resolvePlanMapTriangleAnchorBodyId();
-        Integer proximityHighlight = null;
-        if (bodies != null && nearBodyId != null && bodies.containsKey(nearBodyId)
-                && !Objects.equals(nearBodyId, planMapTriangleAnchor)) {
-            proximityHighlight = nearBodyId;
-        }
         refreshPlanMap();
-        Integer snapFocus = proximityHighlight != null ? proximityHighlight : planMapTriangleAnchor;
-        if (snapFocus != null) {
-            systemPlanMapPanel.snapViewCenterToSubsystemHubAfterOrbitReset(snapFocus.intValue());
-        } else {
-            systemPlanMapPanel.syncViewCenterToSubsystemHubAfterOrbitPause();
-        }
     }
 
     private void tickOrbitAnimDemo() {
@@ -5249,8 +5191,10 @@ static class Row {
         if (!mapViewTiltSlider.isEnabled()) {
             return;
         }
-        boolean persist = !mapViewTiltSlider.getValueIsAdjusting();
-        systemPlanMapPanel.setViewTiltDegrees(deg, persist);
+        systemPlanMapPanel.setLeanDegrees(deg);
+        if (!mapViewTiltSlider.getValueIsAdjusting()) {
+            OverlayPreferences.setSystemMapLeanDegrees(deg);
+        }
     }
 
     private void configureSystemBodiesTableColumnResize() {
@@ -5679,9 +5623,7 @@ static class Row {
      * Body whose centre (plus optional Status lat/lon/alt) anchors ship-centric distances and the distance column
      * when “from ship” / targeted mode applies. See {@link SystemTabShipRefMode} (Overlay preferences → System tab).
      * <p>
-     * The orbit plan map’s ▲ “You” label is {@link #resolvePlanMapTriangleAnchorBodyId()} in
-     * {@link SystemTabShipRefMode#TARGETED_BODY} (HUD navigation target, not FSS destination rows). Ship position on
-     * the map still uses {@link #resolvePlanMapShipAnchorBodyId()} (physical anchor only).
+     * The map puts the ship at {@link #resolvePlanMapShipAnchorBodyId()} (physical anchor only).
      * </p>
      * <p>
      * Both modes: docked on a fleet carrier (journal parked body in scope) → that parked body. Otherwise a surface
@@ -5768,41 +5710,6 @@ static class Row {
             return Integer.valueOf(anch);
         }
         return null;
-    }
-
-    /**
-     * Plan-map ▲ label anchor: in {@link SystemTabShipRefMode#TARGETED_BODY}, follows HUD body target (sticky) after
-     * journal ApproachBody / DSS; otherwise same fallbacks as {@link #resolvePlanMapShipAnchorBodyId()}.
-     */
-    private Integer resolvePlanMapTriangleAnchorBodyId() {
-        Map<Integer, BodyInfo> bodies = state.getBodies();
-        if (bodies == null || bodies.isEmpty()) {
-            return null;
-        }
-        Integer fc = resolveFleetCarrierParkedBodyForAnchor(bodies);
-        if (fc != null) {
-            return fc;
-        }
-        boolean hasSurfaceFix = statusLatitude != null && statusLongitude != null
-                && statusAltitude != null && statusPlanetRadius != null
-                && statusPlanetRadius.doubleValue() > 1.0;
-        if (hasSurfaceFix && nearBodyId != null && bodies.containsKey(nearBodyId)) {
-            return nearBodyId;
-        }
-        Integer ap = resolveJournalShipRefBodyId(bodies);
-        if (ap != null) {
-            return ap;
-        }
-        if (OverlayPreferences.getSystemTabShipRefMode() == SystemTabShipRefMode.TARGETED_BODY) {
-            if (targetBodyId != null && bodies.containsKey(targetBodyId)) {
-                return targetBodyId;
-            }
-            Integer stickyTgt = stickyHudTargetBodyId;
-            if (stickyTgt != null && bodies.containsKey(stickyTgt)) {
-                return stickyTgt;
-            }
-        }
-        return resolvePlanMapShipAnchorBodyId();
     }
 
     /**
@@ -5914,20 +5821,8 @@ static class Row {
         if (shipRef == null) {
             return Collections.emptyMap();
         }
-        Map<Integer, double[]> pos = SystemOrbitGeometry.bodyPositionsMetres(bodies, tableDistanceEpoch(),
-                freezeBarycentreStarsDuringOrbitAnim());
-        double[] ship = SystemOrbitGeometry.shipPositionMetres(
-                bodies,
-                pos,
-                shipRef.intValue(),
-                statusLatitude,
-                statusLongitude,
-                statusAltitude,
-                statusPlanetRadius);
-        if (ship == null) {
-            return Collections.emptyMap();
-        }
-        return SystemOrbitGeometry.distancesFromPointLs(bodies, ship);
+        return OrreryDistances.fromShipLs(bodies, shipRef.intValue(), statusLatitude, statusLongitude, statusAltitude,
+                statusPlanetRadius, tableDistanceEpoch());
     }
 
     static Map<Integer, BodyInfo> snapshotBodiesForGeometry(Map<Integer, BodyInfo> liveBodies) {

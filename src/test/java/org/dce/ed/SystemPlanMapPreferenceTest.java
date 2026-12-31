@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 import javax.swing.JTable;
 
-import org.dce.ed.ui.SystemPlanMapPanel;
+import org.dce.ed.systemmap.orrery.OrreryPanel;
 import org.junit.jupiter.api.Test;
 
 class SystemPlanMapPreferenceTest {
@@ -23,22 +23,22 @@ class SystemPlanMapPreferenceTest {
             AtomicReference<SystemTabPanel> panelRef = new AtomicReference<>();
             SwingUtilities.invokeAndWait(() -> panelRef.set(new SystemTabPanel()));
             SystemTabPanel panel = panelRef.get();
-            assertFalse(containsComponent(panel, SystemPlanMapPanel.class));
+            assertFalse(containsComponent(panel, OrreryPanel.class));
 
             OverlayPreferences.setSystemPlanMapEnabled(true);
             SwingUtilities.invokeAndWait(panel::refreshFromSavedOverlayPreferences);
-            Component map = findComponent(panel, SystemPlanMapPanel.class);
+            Component map = findComponent(panel, OrreryPanel.class);
             assertTrue(map != null && map.isVisible());
             assertTrue(containsComponent(panel, JTable.class), "enabling the map must retain the body table");
 
             OverlayPreferences.setSystemPlanMapEnabled(false);
             SwingUtilities.invokeAndWait(panel::refreshFromSavedOverlayPreferences);
-            assertFalse(containsComponent(panel, SystemPlanMapPanel.class));
+            assertFalse(containsComponent(panel, OrreryPanel.class));
             assertTrue(containsComponent(panel, JTable.class), "disabling the map must retain the body table");
 
             OverlayPreferences.setSystemPlanMapEnabled(true);
             SwingUtilities.invokeAndWait(panel::refreshFromSavedOverlayPreferences);
-            Component restoredMap = findComponent(panel, SystemPlanMapPanel.class);
+            Component restoredMap = findComponent(panel, OrreryPanel.class);
             assertTrue(restoredMap != null && restoredMap.isVisible(),
                     "re-enabling must restore a visible map after a disable cycle");
             assertTrue(containsComponent(panel, JTable.class));

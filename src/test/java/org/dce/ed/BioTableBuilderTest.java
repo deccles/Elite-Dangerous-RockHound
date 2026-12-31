@@ -298,30 +298,65 @@ class BioTableBuilderTest {
         body.setWasMapped(Boolean.FALSE);
     }
 
-    @Test
-    void sortByExplorationValue_ordersHighestPayoutFirst() {
-        BodyInfo barren = new BodyInfo();
-        barren.setBodyId(1);
-        barren.setBodyName("Test 1");
-        barren.setBodyShortName("Test 1");
-        barren.setDistanceLs(10.0);
+    private static BodyInfo sortBody(int id, double arrivalLs) {
+        BodyInfo b = new BodyInfo();
+        b.setBodyId(id);
+        b.setBodyName("Test " + id);
+        b.setBodyShortName("Test " + id);
+        b.setDistanceLs(arrivalLs);
+        return b;
+    }
 
-        BodyInfo valuable = new BodyInfo();
-        valuable.setBodyId(2);
-        valuable.setBodyName("Test 2");
-        valuable.setBodyShortName("Test 2");
-        valuable.setDistanceLs(1000.0);
-        valuable.setHasBio(true);
-        valuable.setPredictions(new ArrayList<>(List.of(
-                makeCandidate("Bacterium Acies", 80_000_000L))));
+    private static BodyInfo sortBioBody(int id, double arrivalLs, long payout) {
+        BodyInfo b = sortBody(id, arrivalLs);
+        b.setHasBio(true);
+        b.setPredictions(new ArrayList<>(List.of(makeCandidate("Bacterium Acies", payout))));
+        return b;
+    }
 
+    /** 1, 2 are worthless; 3 is richest but far; 4 is a near high-value world; 5 has bio below the threshold. */
+    private static java.util.Map<Integer, BodyInfo> moneySortBodies() {
         java.util.Map<Integer, BodyInfo> bodies = new java.util.LinkedHashMap<>();
-        bodies.put(Integer.valueOf(1), barren);
-        bodies.put(Integer.valueOf(2), valuable);
+        bodies.put(Integer.valueOf(1), sortBody(1, 500.0));
+        bodies.put(Integer.valueOf(2), sortBody(2, 10.0));
+        bodies.put(Integer.valueOf(3), sortBioBody(3, 1000.0, 80_000_000L));
+        BodyInfo world = sortBody(4, 300.0);
+        world.setHighValue(true);
+        bodies.put(Integer.valueOf(4), world);
+        bodies.put(Integer.valueOf(5), sortBioBody(5, 50.0, 1_000_000L));
+        return bodies;
+    }
 
-        List<String> order = bodyRowShortNames(BioTableBuilder.buildRows(bodies, false, null, false, null, false,
-                true, null));
-        assertEquals(List.of("Test 2", "Test 1"), order);
+    @Test
+    void moneySort_putsWorthMoneyFirst_eachGroupClosestFirst() {
+        List<String> order = bodyRowShortNames(BioTableBuilder.buildRows(moneySortBodies(), false, null, false, null,
+                false, Long.valueOf(10_000_000L), null, null));
+        assertEquals(List.of("Test 4", "Test 3", "Test 2", "Test 5", "Test 1"), order);
+    }
+
+    @Test
+    void moneySort_usesDistanceFromShipWhenKnown() {
+        java.util.Map<Integer, Double> ship = java.util.Map.of(1, 5.0, 2, 900.0, 3, 20.0, 4, 700.0, 5, 40.0);
+        List<String> order = bodyRowShortNames(BioTableBuilder.buildRows(moneySortBodies(), false, null, true, ship,
+                false, Long.valueOf(10_000_000L), null, null));
+        assertEquals(List.of("Test 3", "Test 4", "Test 1", "Test 5", "Test 2"), order);
+    }
+
+    @Test
+    void moneySort_putsTheBodyYouAreAtFirstEvenWhenItIsNotWorthMoney() {
+        java.util.Map<Integer, Double> ship = java.util.Map.of(1, 5.0, 2, 900.0, 3, 20.0, 4, 700.0, 5, 0.0);
+        List<String> order = bodyRowShortNames(BioTableBuilder.buildRows(moneySortBodies(), false, null, true, ship,
+                false, Long.valueOf(10_000_000L), Integer.valueOf(5), null));
+        assertEquals(List.of("Test 5", "Test 3", "Test 4", "Test 1", "Test 2"), order);
+    }
+
+    @Test
+    void worthMoney_endsOnceEverySpeciesIsSampled() {
+        BodyInfo b = sortBioBody(3, 1000.0, 80_000_000L);
+        assertTrue(BioTableBuilder.isWorthMoney(b, 10_000_000L));
+        b.addObservedBioDisplayName("Bacterium Acies");
+        b.setBioSampleCounts(java.util.Map.of("Bacterium Acies", 3));
+        assertFalse(BioTableBuilder.isWorthMoney(b, 10_000_000L));
     }
 
     @Test
