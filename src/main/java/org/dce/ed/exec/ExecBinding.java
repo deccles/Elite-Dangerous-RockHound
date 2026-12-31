@@ -29,6 +29,8 @@ public final class ExecBinding {
     private String programName = "";
     private String jarPath;
     private String programArgs;
+    /** What was ticked or unticked of the script's {@link ScriptOption}s, by symbol; the others have their default. */
+    private Map<String, Boolean> scriptOptions;
     /** When {@link ExecTriggerId#JOURNAL_EVENT}: journal {@code event} name (e.g. {@code Docked}). */
     private String journalEventType = EliteEventType.DOCKED.getJournalName();
     private List<ExecJournalAttributeFilter> journalAttributeFilters = new ArrayList<>();
@@ -144,6 +146,33 @@ public final class ExecBinding {
 
     public void setProgramArgs(String programArgs) {
         this.programArgs = programArgs != null ? programArgs.trim() : "";
+    }
+
+    /** @return whether the option is ticked */
+    public boolean isScriptOptionOn(ScriptOption option) {
+        Boolean chosen = scriptOptions == null ? null : scriptOptions.get(option.symbol());
+        return chosen != null ? chosen : option.on();
+    }
+
+    public void setScriptOption(String symbol, boolean on) {
+        if (scriptOptions == null) {
+            scriptOptions = new java.util.TreeMap<>();
+        }
+        scriptOptions.put(symbol, on);
+    }
+
+    /** {@link #getProgramArgs()} with the options that were chosen, for the launch. */
+    public String launchArgs() {
+        if (scriptOptions == null || scriptOptions.isEmpty() || ExecTriggerService.playScriptName(programArgs) == null) {
+            return programArgs;
+        }
+        StringBuilder all = new StringBuilder(programArgs);
+        scriptOptions.forEach((symbol, on) -> {
+            if (symbol != null && symbol.matches(ScriptOption.SYMBOL) && on != null) {
+                all.append(" --option ").append(symbol).append('=').append(on);
+            }
+        });
+        return all.toString();
     }
 
     public String getJournalEventType() {

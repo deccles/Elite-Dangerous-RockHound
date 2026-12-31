@@ -96,6 +96,9 @@ public final class ExecOverlayButtonSupport {
     public static void addPicker(JButton button, ExecBinding binding, ExecTriggerService triggerService,
             BooleanSupplier passThroughEnabledSupplier) {
         addList(button, binding, triggerService, passThroughEnabledSupplier);
+        if (triggerService != null && button.getClientProperty(OPENS_LIST_KEY) == null) {
+            ScriptOptionsMenu.addTo(button, binding, triggerService, passThroughEnabledSupplier);
+        }
         if (triggerService == null || !BookedCarrierJump.books(binding)) {
             return;
         }
@@ -158,7 +161,7 @@ public final class ExecOverlayButtonSupport {
 
     /** A hover does not count while the button has changed under the pointer and not been left since. */
     public static void hoverClick(JButton button) {
-        if (button.getClientProperty(CHANGED_KEY) == null) {
+        if (button.getClientProperty(CHANGED_KEY) == null && !ScriptOptionsMenu.pointedAt(button)) {
             button.doClick();
         }
     }
@@ -185,10 +188,10 @@ public final class ExecOverlayButtonSupport {
     }
 
     /** As wide as what it says now needs. */
-    private static void fit(JButton button) {
+    static void fit(JButton button) {
         button.setPreferredSize(null);
         Dimension pref = button.getPreferredSize();
-        button.setPreferredSize(new Dimension(pref.width, Math.max(28, pref.height)));
+        button.setPreferredSize(new Dimension(pref.width + ScriptOptionsMenu.width(button), Math.max(28, pref.height)));
         button.revalidate();
         button.repaint();
     }

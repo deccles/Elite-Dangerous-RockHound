@@ -199,7 +199,7 @@ public final class JarExecRunner {
         }
 
         Map<String, String> resolved = ExecPlaceholderResolver.resolveAll(placeholderContext, context);
-        List<String> command = buildCommand(program, binding.getProgramArgs(), placeholderContext, context, resolved);
+        List<String> command = buildCommand(program, binding.launchArgs(), placeholderContext, context, resolved);
         try {
             ProcessBuilder pb = new ProcessBuilder(command);
             pb.directory(program.getParent() != null ? program.getParent().toFile() : null);

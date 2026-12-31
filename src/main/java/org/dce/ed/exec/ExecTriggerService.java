@@ -143,6 +143,24 @@ public final class ExecTriggerService {
         publishStatus("Action no longer configured.");
     }
 
+    /** Ticks or unticks an option of a binding's script, and saves that; tells the binding as it is now, or null. */
+    ExecBinding setScriptOption(String bindingId, String symbol, boolean on) {
+        ExecBindingsConfig config = currentConfig();
+        for (ExecBinding binding : config.getBindings()) {
+            if (binding != null && bindingId.equals(binding.getId())) {
+                binding.setScriptOption(symbol, on);
+                try {
+                    store.save(config);
+                } catch (java.io.IOException e) {
+                    publishStatus("Option not saved: " + e.getMessage());
+                }
+                return binding;
+            }
+        }
+        publishStatus("Action no longer configured.");
+        return null;
+    }
+
     public StoredShipsTracker storedShips() {
         return storedShips;
     }
